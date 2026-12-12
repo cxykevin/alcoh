@@ -6,6 +6,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -82,5 +83,52 @@ func TestFSListDirRejectsFileContent(t *testing.T) {
 	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
 	if _, err := sess.ListDir(context.Background(), "main.go"); err == nil {
 		t.Fatal("expected an error when the path is a file")
+	}
+}
+
+// TestFSMkdirAbsSendsAbsolutePathWithoutSession 验证无会话 fs/mkdir 省略
+// sessionId、使用绝对路径（新版本服务端的目录创建方式）。
+func TestFSMkdirAbsSendsAbsolutePathWithoutSession(t *testing.T) {
+	ft := &fakeTransport{}
+	ft.set(MethodFSMkdir, func(params, result any) error {
+		p := params.(FSMkdirParams)
+		if p.SessionID != "" || p.Path != "/tmp/alcoh-new" {
+			t.Fatalf("params = %#v", p)
+		}
+		return nil
+	})
+	b := probeClient(t, ft)
+	b.mu.Lock()
+	b.agentCaps = AgentCapabilities{Raw: json.RawMessage(`{"alk.cxykevin.top/alkaid0/v0.4":{}}`)}
+	b.state = backendReady
+	b.mu.Unlock()
+	if err := b.MkdirAbs(context.Background(), "/tmp/alcoh-new"); err != nil {
+		t.Fatalf("MkdirAbs: %v", err)
+	}
+}
+
+// TestFSMkdirAbsRequiresCapability 验证未声明 alkaid0 扩展能力时不发请求。
+func TestFSMkdirAbsRequiresCapability(t *testing.T) {
+	ft := &fakeTransport{}
+	b := probeClient(t, ft)
+	before := len(ft.requests)
+	if err := b.MkdirAbs(context.Background(), "/tmp/alcoh-new"); err == nil {
+		t.Fatal("expected error without the alkaid0 capability")
+	}
+	if len(ft.requests) != before {
+		t.Fatalf("no mkdir RPC should be sent before the capability gate, requests = %v", ft.requests[before:])
+	}
+}
+
+// TestMkdirRequiresSession 验证旧服务端错误识别（目录选择器据此回退到会话）。
+func TestMkdirRequiresSession(t *testing.T) {
+	if !MkdirRequiresSession(errors.New(`RPC alk.cxykevin.top/fs/mkdir error -32603: sessionId is required`)) {
+		t.Fatal("expected sessionId error to be recognized")
+	}
+	if MkdirRequiresSession(errors.New("RPC alk.cxykevin.top/fs/mkdir error -32603: permission denied")) {
+		t.Fatal("unrelated errors must not trigger the fallback")
+	}
+	if MkdirRequiresSession(nil) {
+		t.Fatal("nil error must not trigger the fallback")
 	}
 }

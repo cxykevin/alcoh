@@ -190,7 +190,8 @@ const (
 	commandDirList
 	// commandDirJump 是目录选择器的路径跳转校验（先列举目标确认是目录）。
 	commandDirJump
-	// commandDirMkdir 是通过临时会话执行 fs/mkdir 的新建文件夹请求。
+	// commandDirMkdir 是新建文件夹请求：优先无会话 fs/mkdir 绝对路径创建，
+	// 旧服务端回退到临时会话。
 	commandDirMkdir
 )
 
@@ -224,7 +225,7 @@ type commandResult struct {
 	dirPrefer     string
 	dirDirect     bool
 	dirEntries    []model.DirEntry
-	tempSessionID string
+	tempSessionID string // fs/mkdir 回退到临时会话时产生，需忽略其事件
 	err           error
 }
 

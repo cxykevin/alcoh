@@ -370,6 +370,15 @@ type FSAbsControl interface {
 	ListDirAbs(ctx context.Context, dir string) ([]FSDirEntry, error)
 }
 
+// FSAbsMkdirControl 暴露无会话的目录创建：fs/mkdir 不带 sessionId，
+// path 必须是绝对路径（见 ../alkaid0/docs/acp/fs.md）。新版本服务端允许
+// 在任意目录（系统敏感路径除外）创建，目录选择器据此跳过临时会话。
+// 旧版本服务端仍要求 sessionId，调用方可用 MkdirRequiresSession 判断并回退。
+type FSAbsMkdirControl interface {
+	// MkdirAbs 用绝对路径递归创建目录（等价 mkdir -p）。
+	MkdirAbs(ctx context.Context, dir string) error
+}
+
 // FSWriter 暴露会话工作区内的写操作（fs/mkdir）：path 必须是相对会话
 // 工作目录的路径，等价 mkdir -p（递归、幂等）。
 type FSWriter interface {

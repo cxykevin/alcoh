@@ -147,7 +147,8 @@ func serverPathsFor(workdir string) serverPathOps {
 
 // dirFS 是目录选择器依赖的文件系统操作。实现全部走 ACP：
 //   - List 使用 fs/read 不带 sessionId 的绝对路径只读访问；
-//   - Mkdir 为 fs/mkdir 开一个以 dir 为 cwd 的临时会话，建完即关闭。
+//   - Mkdir 优先用 fs/mkdir 不带 sessionId 的绝对路径创建；旧版本服务端
+//     仍要求 sessionId，此时回退为以 dir 为 cwd 的临时会话，建完即关闭。
 //
 // 将来的 remote 启动选择器可以复用同一套 UI 与按键，只替换提供者。
 type dirFS interface {
@@ -185,10 +186,21 @@ func (f acpDirFS) List(ctx context.Context, dir string) ([]model.DirEntry, error
 	return out, nil
 }
 
-// Mkdir 在 dir 下新建 name。fs/mkdir 必须带 sessionId 且只接受相对路径，
-// 因此先以 dir 为 cwd 开一个临时会话（与 Astrbot 插件的 _mkdir_remote 同
-// 思路），执行后关闭。返回临时会话 ID，供 app 丢弃它的事件。
+// Mkdir 在 dir 下新建 name。新版本 alkaid0 的 fs/mkdir 支持无会话绝对路径
+// 创建（权限范围从会话工作目录放宽到任意目录，系统敏感路径除外），因此直接
+// 按绝对路径创建；旧版本服务端仍要求 sessionId 且只接受相对路径，此时退回
+// 到以 dir 为 cwd 的临时会话（与 Astrbot 插件的 _mkdir_remote 同思路），
+// 执行后关闭。返回回退时的临时会话 ID（未回退时为空），供 app 丢弃其事件。
 func (f acpDirFS) Mkdir(ctx context.Context, dir, name string) (string, error) {
+	target := f.paths.Join(dir, name)
+	abs, ok := f.backend.(acp.FSAbsMkdirControl)
+	if !ok {
+		return "", errors.New(i18n.T("当前后端不支持 fs/mkdir（需要 alkaid0 扩展能力）"))
+	}
+	err := abs.MkdirAbs(ctx, target)
+	if err == nil || !acp.MkdirRequiresSession(err) {
+		return "", err
+	}
 	sess, err := f.backend.NewSession(ctx, dir)
 	if err != nil {
 		return "", err
@@ -531,7 +543,8 @@ func (a *App) applyDirJumpResult(result commandResult) {
 	}
 }
 
-// applyDirMkdirResult 处理新建文件夹结果：先忽略临时会话事件，再刷新并选中新目录。
+// applyDirMkdirResult 处理新建文件夹结果：旧服务端回退到临时会话时先忽略其
+// 事件，再刷新并选中新目录。
 func (a *App) applyDirMkdirResult(result commandResult) {
 	if result.tempSessionID != "" {
 		// 临时会话只为发一次 fs/mkdir；它的事件不能进入正文/待激活缓存。

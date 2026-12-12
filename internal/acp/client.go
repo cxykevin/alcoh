@@ -978,6 +978,26 @@ func (b *ClientBackend) ListDirAbs(ctx context.Context, dir string) ([]FSDirEntr
 	return decodeFSDirEntries(result.Content)
 }
 
+// MkdirAbs 用绝对路径递归创建服务端目录（fs/mkdir 不带 sessionId，见
+// ../alkaid0/docs/acp/fs.md）。新版本服务端允许在任意目录（系统敏感路径
+// 除外）创建，目录选择器据此不必为新建文件夹建立临时会话。
+func (b *ClientBackend) MkdirAbs(ctx context.Context, dir string) error {
+	if !b.AgentCapabilities().Has(Alkaid0CapabilityV04) {
+		return errors.New("alkaid0 filesystem protocol is not supported")
+	}
+	t, err := b.readyTransport()
+	if err != nil {
+		return err
+	}
+	return t.Request(ctx, MethodFSMkdir, FSMkdirParams{Path: dir}, nil)
+}
+
+// MkdirRequiresSession 报告 fs/mkdir 失败是否因为旧版本服务端仍要求 sessionId
+// （新版本支持无会话绝对路径创建）。调用方据此回退到会话内相对路径创建。
+func MkdirRequiresSession(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "sessionId is required")
+}
+
 // decodeFSDirEntries 把 fs/read 的 content 解码为目录条目并按目录优先、
 // 名称升序排序；content 是文件内容字符串时说明 path 不是目录。
 func decodeFSDirEntries(content json.RawMessage) ([]FSDirEntry, error) {

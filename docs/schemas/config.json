@@ -135,6 +135,12 @@
                                 "minimum": 0,
                                 "default": 180
                             },
+                            "VisionMaxImageDimension": {
+                                "type": "integer",
+                                "description": "图片注入上下文前的长边缩放上限（像素）。0 表示不缩放；图片按内容寻址存到工作区 .alkaid0/images，模型只收到缩放后的那一份",
+                                "minimum": 0,
+                                "default": 1568
+                            },
                             "ProviderSpecificConfig": {
                                 "type": "object",
                                 "description": "供应商特定功能开关（可选，省略时使用以下默认值）",
@@ -192,6 +198,11 @@
                                     "EnablePhase": {
                                         "type": "boolean",
                                         "description": "历史回放携带 phase 字段（GPT/Codex 系 API）：流式响应里的 phase（commentary = 过程叙述 / final_answer = 最终答复）始终原样落库，开启后历史回放时原样回传，模型据此区分上一轮是否已收尾（默认关闭）",
+                                        "default": false
+                                    },
+                                    "EnableOpencodeSession": {
+                                        "type": "boolean",
+                                        "description": "OpenCode Go 第三方客户端标识：每个聊天请求携带 x-opencode-session 请求头（值 = 会话标识，同一会话稳定，不含任何对话内容），供网关做路由与提示缓存优化（默认关闭；仅对 OpenCode Go 端点有意义）",
                                         "default": false
                                     }
                                 }
@@ -1088,7 +1099,11 @@
                 "mask_ip": false,
                 "mask_session_cookie": false,
                 "mask_jwt": true,
-                "mask_client_messages": false
+                "mask_client_messages": false,
+                "key_mapping_evict_enable": true,
+                "key_mapping_idle_hours": 24,
+                "key_mapping_max_rows": 5000,
+                "key_mapping_evict_batch": 500
             },
             "properties": {
                 "enable": {
@@ -1133,6 +1148,29 @@
                     "type": "boolean",
                     "description": "是否把发送给客户端的会话消息也替换为脱敏后的内容（演示/直播用）：开启后客户端看到的用户消息、AI 正文/思考、工具参数、历史回放与摘要均为同格式假值；模型输入与本地数据库仍保留原文。仅在 enable=true 时生效。",
                     "default": false
+                },
+                "key_mapping_evict_enable": {
+                    "type": "boolean",
+                    "description": "是否自动淘汰长时间未使用的「原值 → 假值」映射。关闭后映射表会随会话历史无限增长。仅在 enable=true 时生效。",
+                    "default": true
+                },
+                "key_mapping_idle_hours": {
+                    "type": "integer",
+                    "description": "映射空闲多少小时后可被淘汰（默认 24，下限 6）。阈值不应小于所用模型的 prompt 缓存保留期（DeepSeek 3h、Anthropic 5m–1h），否则同一个原值可能换到新假值而让前缀缓存失效。",
+                    "minimum": 0,
+                    "default": 24
+                },
+                "key_mapping_max_rows": {
+                    "type": "integer",
+                    "description": "映射行数软上限（默认 5000）：只用于告警，剩余行都还在空闲阈值内时不会强删。",
+                    "minimum": 1,
+                    "default": 5000
+                },
+                "key_mapping_evict_batch": {
+                    "type": "integer",
+                    "description": "单批删除行数（默认 500），控制单个事务大小。",
+                    "minimum": 1,
+                    "default": 500
                 }
             }
         },
@@ -1180,6 +1218,56 @@
                         "type": "string"
                     },
                     "default": []
+                }
+            }
+        },
+        "Cloud": {
+            "type": "object",
+            "description": "云 / 随行配置（进程级能力：不支持项目级 override，且需带 enable_companion 编译标签才会编入）",
+            "properties": {
+                "Companion": {
+                    "type": "object",
+                    "description": "随行：在进程内嵌 tailnet 节点（tslite），把 ACP HTTP 服务（/、/info、/gc、/debug/pprof、Server.Path）在应用内 7 层直接监听 tailnet 的 Server.Port；传输为明文 HTTP（由 WireGuard 加密），鉴权沿用 Server.Key。节点名默认 alk-<主机名>，客户端按 alk- 前缀探测。认证失败不重试，其它错误无限指数退避；登录链接写入配置文件同级的 ts_url.txt。",
+                    "properties": {
+                        "Enable": {
+                            "type": "boolean",
+                            "description": "是否启用随行（还需要 enable_companion 编译标签）",
+                            "default": false
+                        },
+                        "Hostname": {
+                            "type": "string",
+                            "description": "节点主机名；为空时使用 alk-<本机主机名>",
+                            "default": ""
+                        },
+                        "AuthKey": {
+                            "type": "string",
+                            "description": "tailnet 认证密钥；为空时随行不会启动",
+                            "default": ""
+                        },
+                        "ControlURL": {
+                            "type": "string",
+                            "description": "控制平面地址（自建 Headscale）；为空时使用 Tailscale 官方控制平面",
+                            "default": ""
+                        },
+                        "TrustedDomains": {
+                            "type": "array",
+                            "description": "控制平面域名白名单；非空时整体替换默认的 tailscale.com / tailscale.io",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": []
+                        },
+                        "LoginURL": {
+                            "type": "string",
+                            "description": "额外信任的登录主机（不改变 ControlURL）",
+                            "default": ""
+                        },
+                        "StateDir": {
+                            "type": "string",
+                            "description": "节点状态目录；为空时使用 <配置目录>/companion",
+                            "default": ""
+                        }
+                    }
                 }
             }
         }

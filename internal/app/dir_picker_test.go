@@ -28,6 +28,9 @@ type dirBackend struct {
 	dirs   map[string][]acp.FSDirEntry
 	cwd    string
 	mkdirs []string
+	// mkdirNeedsSession 模拟旧版本服务端：无会话 fs/mkdir 返回
+	// "sessionId is required"，迫使客户端回退到临时会话。
+	mkdirNeedsSession bool
 }
 
 func newDirBackend() *dirBackend {
@@ -73,6 +76,27 @@ func (b *dirBackend) mkdirLog() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.mkdirs...)
+}
+
+// MkdirAbs 实现无会话绝对路径 fs/mkdir（新版本服务端）；mkdirNeedsSession
+// 为 true 时模拟旧服务端拒绝无会话请求。
+func (b *dirBackend) MkdirAbs(ctx context.Context, dir string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.mkdirNeedsSession {
+		return fmt.Errorf("RPC alk.cxykevin.top/fs/mkdir error -32603: sessionId is required")
+	}
+	i := strings.LastIndex(dir, "/")
+	if i <= 0 {
+		return fmt.Errorf("mkdir %q: parent directory missing", dir)
+	}
+	parent, name := dir[:i], dir[i+1:]
+	b.dirs[parent] = append(b.dirs[parent], acp.FSDirEntry{Name: name, Type: "directory"})
+	if _, ok := b.dirs[dir]; !ok {
+		b.dirs[dir] = nil
+	}
+	b.mkdirs = append(b.mkdirs, dir)
+	return nil
 }
 
 // NewSession 包装会话以实现 fs/mkdir（必须带 sessionId、路径相对会话 cwd）。
@@ -213,8 +237,8 @@ func TestDirPickerNavigateAndChoose(t *testing.T) {
 	}
 }
 
-// TestDirPickerNewFolder 验证 n 输入新文件夹名后经临时会话执行 fs/mkdir，
-// 完成后刷新当前目录并选中新目录，底部提示创建结果。
+// TestDirPickerNewFolder 验证 n 输入新文件夹名后经无会话 fs/mkdir 绝对路径
+// 创建，完成后刷新当前目录并选中新目录，底部提示创建结果（不建立临时会话）。
 func TestDirPickerNewFolder(t *testing.T) {
 	setConfigDir(t)
 	ft := newFakeTerm()
@@ -251,6 +275,41 @@ func TestDirPickerNewFolder(t *testing.T) {
 	quitApp(ft)
 	waitRun(t, done)
 
+	if got := b.mkdirLog(); !slices.Equal(got, []string{"/work/newdir"}) {
+		t.Fatalf("mkdir calls = %v, want [/work/newdir]", got)
+	}
+}
+
+// TestAcpDirFSMkdirUsesAbsolutePath 验证新版本服务端走无会话绝对路径创建，
+// 不建立临时会话（返回空临时会话 ID）。
+func TestAcpDirFSMkdirUsesAbsolutePath(t *testing.T) {
+	b := newDirBackend()
+	fsys := acpDirFS{backend: b, paths: posixPathOps{}}
+	id, err := fsys.Mkdir(context.Background(), "/work", "newdir")
+	if err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if id != "" {
+		t.Fatalf("temp session = %q, want empty for the no-session path", id)
+	}
+	if got := b.mkdirLog(); !slices.Equal(got, []string{"/work/newdir"}) {
+		t.Fatalf("mkdir calls = %v, want [/work/newdir]", got)
+	}
+}
+
+// TestAcpDirFSMkdirFallsBackToSession 验证旧服务端（无会话 fs/mkdir 报
+// "sessionId is required"）回退到以目标目录为 cwd 的临时会话，并返回其 ID。
+func TestAcpDirFSMkdirFallsBackToSession(t *testing.T) {
+	b := newDirBackend()
+	b.mkdirNeedsSession = true
+	fsys := acpDirFS{backend: b, paths: posixPathOps{}}
+	id, err := fsys.Mkdir(context.Background(), "/work", "newdir")
+	if err != nil {
+		t.Fatalf("Mkdir fallback: %v", err)
+	}
+	if id == "" {
+		t.Fatal("fallback should return the temporary session ID")
+	}
 	if got := b.mkdirLog(); !slices.Equal(got, []string{"/work/newdir"}) {
 		t.Fatalf("mkdir calls = %v, want [/work/newdir]", got)
 	}

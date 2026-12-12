@@ -18,14 +18,16 @@ var serverZh = map[string]string{
 	"Compress the history": "压缩历史记录",
 	// /feedback
 	"Submit feedback to the feedback server": "向反馈服务器提交反馈",
+	// /goal
+	"Show, set, or clear the session goal. A goal is immutable for the AI once set; /goal can replace or clear it": "查看、设置或清除会话目标；目标一旦设置，AI 不能修改，/goal 可以替换或清除",
 	// /help
 	"Show this help message": "显示本帮助信息",
 	// /index
-	"Build codebase index (extract LSP symbols → submit embedding tasks). Subcommands: clean (clear db), status (show progress), cancel (stop running index), lsp-reset (reset LSP fail counters)": "构建代码库索引（提取 LSP 符号 → 提交嵌入任务）。子命令：clean（清空数据库）、status（查看进度）、cancel（停止正在运行的索引）、lsp-reset（重置 LSP 失败计数）",
+	"Build codebase index (extract LSP symbols → submit embedding tasks). Subcommands: clean (clear db), status (show progress), cancel (stop running index), lsp-reset (reset LSP fail counters), history [limit] (index all sessions' turns in background)": "构建代码库索引（提取 LSP 符号 → 提交嵌入任务）。子命令：clean（清空数据库）、status（查看进度）、cancel（停止正在运行的索引）、lsp-reset（重置 LSP 失败计数）、history [limit]（后台索引所有会话的对话轮次）",
 	// /init
 	"Analyze the codebase and generate an AGENTS.md guidance file": "分析代码库并生成 AGENTS.md 指导文件",
 	// /mask
-	"Manage custom mask values — add <value> masks a value outbound and restores it in the response, del <value> stops masking it": "管理自定义掩码值——add <value> 在发送时掩码该值并在响应中还原，del <value> 停止掩码",
+	"Manage custom mask values — add <value> masks a value outbound and restores it in the response, del <value> stops masking it, clean [--force] evicts stale key mappings now": "管理自定义掩码值——add <value> 在发送时掩码该值并在响应中还原，del <value> 停止掩码，clean [--force] 立即淘汰过期的映射",
 	// /reload
 	"Reload config file from disk": "从磁盘重新加载配置文件",
 	// /s

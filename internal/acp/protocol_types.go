@@ -78,8 +78,9 @@ const (
 	MethodFSRead = "alk.cxykevin.top/fs/read"
 
 	// MethodFSMkdir 是 alkaid0 文件系统扩展（alk.cxykevin.top/fs/mkdir）：
-	// 递归创建会话工作目录下的相对路径（等价 mkdir -p）。目录选择器用临时
-	// 会话执行它来新建文件夹。
+	// 带 sessionId 时递归创建会话工作目录下的相对路径（等价 mkdir -p），
+	// 不带 sessionId 时创建绝对路径（新版本服务端）；目录选择器新建文件夹
+	// 优先走后者，旧服务端回退到临时会话。
 	MethodFSMkdir = "alk.cxykevin.top/fs/mkdir"
 
 	// MethodSessionClose 关闭会话（ACP v2 session/close）：释放服务端会话资源，
@@ -566,10 +567,12 @@ type FSReadParams struct {
 	Length int `json:"length,omitempty"`
 }
 
-// FSMkdirParams 是 alk.cxykevin.top/fs/mkdir 请求参数。Path 必须是相对
-// 会话工作目录的路径；服务端等价 mkdir -p（递归、幂等）。
+// FSMkdirParams 是 alk.cxykevin.top/fs/mkdir 请求参数。带 SessionID 时
+// Path 是相对会话工作目录的路径；不带 SessionID 时 Path 必须是绝对路径
+// （alkaid0 新版本支持，见 ../alkaid0/docs/acp/fs.md）。服务端等价 mkdir -p
+// （递归、幂等）。
 type FSMkdirParams struct {
-	SessionID string `json:"sessionId"`
+	SessionID string `json:"sessionId,omitempty"`
 	Path      string `json:"path"`
 }
 
