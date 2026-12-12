@@ -193,6 +193,9 @@ const (
 	// commandDirMkdir 是新建文件夹请求：优先无会话 fs/mkdir 绝对路径创建，
 	// 旧服务端回退到临时会话。
 	commandDirMkdir
+	// commandNotificationList 拉取服务端进程级通知快照
+	// （alk.cxykevin.top/notification/list）。
+	commandNotificationList
 )
 
 type commandResult struct {
@@ -210,6 +213,8 @@ type commandResult struct {
 	cronID     uint32
 	// background 是 get_background 的查询结果（commandBackgroundGet）。
 	background bool
+	// notifications 是 notification/list 的返回快照（commandNotificationList）。
+	notifications *acp.NotificationSnapshot
 	// atDir/atEntries 是 @ 文件引用补全的目录列举结果（commandAtList）。
 	atDir     string
 	atEntries []acp.FSDirEntry
@@ -546,6 +551,9 @@ type modelSnapshot struct {
 	AtPreviewErr     string
 	AtPreviewLoading bool
 
+	// 进程级通知快照（主页横幅），供测试轮询。
+	Notifications []acp.Notification
+
 	// 目录选择器（/cd）与工作区快照，供测试轮询列表、焦点与输入态。
 	Workdir           string
 	DirPickerOpen     bool
@@ -644,6 +652,7 @@ func (a *App) snapshot() modelSnapshot {
 	s.AtPreviewErr = a.model.AtPreviewErr
 	s.AtPreviewLoading = a.model.AtPreviewLoading
 	s.Error = a.model.Error
+	s.Notifications = append([]acp.Notification(nil), a.model.Notifications...)
 	s.Workdir = a.workdir
 	if p := a.model.DirPicker; p != nil {
 		s.DirPickerOpen = true
@@ -762,6 +771,9 @@ func (a *App) Run() error {
 	a.withModel(func() {
 		a.model.SetAgentInfo(a.backend.AgentInfo(), a.backend.AgentCapabilities())
 	})
+	// 进程级通知：服务端在 initialize 后会主动补推一次，这里再主动拉取一次
+	// 作为兜底（与推送共用 revision 去重，重复应用无副作用）。
+	a.withModel(a.refreshNotifications)
 	// Initial refresh is asynchronous; the event loop applies its page result.
 	a.refreshSessions()
 	// 判断是否进入新手引导；否则按正常主页流程预创建一个会话（仅当服务端支持
@@ -915,6 +927,10 @@ func (a *App) applyReconnectEvent(ev *acp.ReconnectEvent) {
 	// 重连时重新握手可能带回新的能力声明（例如服务端升级），同步给模型，
 	// 让 /server、/queue 等按能力门控的命令保持正确。
 	a.model.SetAgentInfo(a.backend.AgentInfo(), a.backend.AgentCapabilities())
+	// 服务端重启后通知 revision 会从 1 重新计数，先丢弃旧快照再拉取，
+	// 否则旧 revision 会把新快照当过期丢掉、旧通知一直挂在主页。
+	a.model.ClearNotifications()
+	a.refreshNotifications()
 	a.reattachSession()
 	if a.model.View == model.ViewHome {
 		a.refreshSessionsLocked()
@@ -1155,6 +1171,10 @@ func (a *App) applyCommandResult(result commandResult) {
 	}
 	if result.kind == commandDirMkdir {
 		a.applyDirMkdirResult(result)
+		return
+	}
+	if result.kind == commandNotificationList {
+		a.applyNotificationResult(result)
 		return
 	}
 	if result.kind == commandMsgQueueList {

@@ -212,6 +212,14 @@ type GoalUpdateEvent struct {
 	Raw       json.RawMessage
 }
 
+// NotificationUpdateEvent 是服务端进程级通知的全量快照推送
+// （alk.cxykevin.top/notification，见 ../alkaid0/docs/acp/extension.md §3.14）。
+// 通知与会话无关，只在需要用户关注时存在；空列表表示一切正常。
+type NotificationUpdateEvent struct {
+	Snapshot NotificationSnapshot
+	Raw      json.RawMessage
+}
+
 // WorkflowStatusEvent 携带 workflow/status 的查询结果（由客户端主动查询后广播，与
 // TerminalHistoryEvent 同构）。它含完整图、当前 agent 状态与有序事件日志：模型据此
 // 重建 workflow 状态（日志按 sequence 重放），因此已结束的 workflow 也能显示
@@ -288,6 +296,7 @@ func (*ShellStopEvent) isEvent()            {}
 func (*RewindEvent) isEvent()               {}
 func (*MsgQueueUpdateEvent) isEvent()       {}
 func (*GoalUpdateEvent) isEvent()           {}
+func (*NotificationUpdateEvent) isEvent()   {}
 func (*WorkflowEvent) isEvent()             {}
 func (*WorkflowStatusEvent) isEvent()       {}
 func (*CommandsUpdateEvent) isEvent()       {}

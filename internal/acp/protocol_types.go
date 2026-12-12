@@ -42,6 +42,19 @@ const (
 	// 纯请求-响应、无推送；/cron 面板据此门控。
 	Alkaid0CapabilityCron = "alk.cxykevin.top/cron"
 
+	// Alkaid0CapabilityNotification 是进程级自身状态通知能力标记
+	// （alk.cxykevin.top/notification，见 ../alkaid0/docs/acp/extension.md §3.14）。
+	// 客户端必须在 initialize 的 capabilities 顶层显式声明该键，服务端才会向
+	// 本连接推送通知；未声明的客户端仍可调用 notification/list 主动轮询。
+	Alkaid0CapabilityNotification = "alk.cxykevin.top/notification"
+
+	// MethodNotificationList 拉取进程级通知的全量快照（纯请求-响应，
+	// 不要求连接声明能力，见 extension.md §3.14）。
+	MethodNotificationList = "alk.cxykevin.top/notification/list"
+
+	// MethodNotificationUpdate 是服务端推送进程级通知快照的 JSON-RPC 通知方法。
+	MethodNotificationUpdate = "alk.cxykevin.top/notification"
+
 	// MethodConfigGet 是 alkaid0 扩展方法：获取完整服务端配置。见 docs/acp/extension.md。
 	MethodConfigGet = "alk.cxykevin.top/config/get"
 
@@ -213,6 +226,50 @@ type GoalResult struct {
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
+// NotificationStatus 是进程级通知的状态。
+type NotificationStatus string
+
+const (
+	// NotificationPending 表示相关初始化 / 任务正在进行中。
+	NotificationPending NotificationStatus = "pending"
+	// NotificationWarning 表示部分降级但仍可继续工作。
+	NotificationWarning NotificationStatus = "warning"
+	// NotificationError 表示初始化 / 任务失败，需要用户关注。
+	NotificationError NotificationStatus = "error"
+)
+
+// Notification 是服务端进程自身状态的一条通知
+// （alk.cxykevin.top/notification，见 ../alkaid0/docs/acp/extension.md §3.14）。
+// 它与会话无关，只在客户端主页展示；Title/Message/Detail 是服务端的英文
+// 兜底文案，客户端按 MessageID 查自己的本地化词条，缺失时回退这些原文。
+type Notification struct {
+	// API 是通知的稳定标识（如 python.venv、companion）。
+	API string `json:"api"`
+	// Status 是 pending / warning / error（没有 success：移除即正常）。
+	Status NotificationStatus `json:"status"`
+	// MessageID 是稳定的消息标识（<api>.<event>），客户端据此本地化。
+	MessageID string `json:"messageId"`
+	// Args 是文案插值参数（如 {"hostname": "alk-myhost"}）。
+	Args map[string]string `json:"args,omitempty"`
+	// Title 是简短标题（英文兜底）。
+	Title string `json:"title,omitempty"`
+	// Message 是面向用户的一句话说明（英文兜底）。
+	Message string `json:"message"`
+	// Detail 是补充细节（英文，如错误原因）。
+	Detail string `json:"detail,omitempty"`
+	// CreatedAt/UpdatedAt 是 RFC 3339 时间。
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
+// NotificationSnapshot 是进程级通知的全量快照：notification/list 响应与
+// 服务端推送的 params 同构。Revision 单调递增，客户端据此丢弃乱序/过期快照；
+// 空列表表示一切正常。
+type NotificationSnapshot struct {
+	Revision      uint64         `json:"revision"`
+	Notifications []Notification `json:"notifications"`
+}
+
 // ClientInfo 标识 ACP 客户端。
 type ClientInfo struct {
 	Name    string `json:"name"`
@@ -232,8 +289,12 @@ type ClientCapabilities struct {
 	Elicitation *ElicitationCapability `json:"elicitation,omitempty"`
 	// MsgQueue 为 true 时在 capabilities 顶层声明 alk.cxykevin.top/msgqueue：
 	// 服务端据此向本连接推送会话消息队列事件（值为 {} 对象）。
-	MsgQueue bool            `json:"-"`
-	Raw      json.RawMessage `json:"-"`
+	MsgQueue bool `json:"-"`
+	// Notification 为 true 时在 capabilities 顶层声明
+	// alk.cxykevin.top/notification：服务端据此向本连接推送进程级通知快照
+	// （initialize 后还会补推一次当前快照）。
+	Notification bool            `json:"-"`
+	Raw          json.RawMessage `json:"-"`
 }
 
 // ElicitationCapability 表示客户端支持的 elicitation 模式。
@@ -268,6 +329,9 @@ func (c ClientCapabilities) MarshalJSON() ([]byte, error) {
 	}
 	if c.MsgQueue {
 		values[Alkaid0CapabilityMsgQueue] = json.RawMessage("{}")
+	}
+	if c.Notification {
+		values[Alkaid0CapabilityNotification] = json.RawMessage("{}")
 	}
 	return json.Marshal(values)
 }

@@ -660,15 +660,21 @@ func (v *AppView) drawHome(c *renderer.Canvas, r renderer.Rect, m *model.AppMode
 	if right.W < 1 || right.H < 1 {
 		return
 	}
-	// 右侧面板中央水平+垂直居中绘制 ascii logo（# 白色背景，/ 亮蓝背景）。
-	v.drawLogoCentered(c, right, logo.Ansi)
-	// logo 下方空一行显示欢迎语，随后以灰色附版本号。
-	if tw, th := asciiLogoSize(logo.Ansi); tw < right.W && th+2 < right.H {
-		wy := right.Y + (right.H-th)/2 + th + 1
-		msg := "Welcome to alcoh!"
-		wx := right.X + (right.W-renderer.StringWidth(msg)-renderer.StringWidth(verSuffix()))/2
-		c.PutText(wx, wy, msg, v.Theme.Style(v.Theme.Primary).WithBold(true))
-		c.PutText(wx+renderer.StringWidth(msg), wy, verSuffix(), v.Theme.Style(v.Theme.TextMuted))
+	// 进程级通知只显示在主页：右侧面板顶部整行浅色卡片（蓝/黄/红），
+	// 余下区域继续居中绘制 logo 与欢迎语。
+	noticeRows := v.drawHomeNotifications(c, right, m)
+	logoArea := renderer.NewRect(right.X, right.Y+noticeRows, right.W, right.H-noticeRows)
+	if logoArea.H > 0 {
+		// 右侧面板中央水平+垂直居中绘制 ascii logo（# 白色背景，/ 亮蓝背景）。
+		v.drawLogoCentered(c, logoArea, logo.Ansi)
+		// logo 下方空一行显示欢迎语，随后以灰色附版本号。
+		if tw, th := asciiLogoSize(logo.Ansi); tw < logoArea.W && th+2 < logoArea.H {
+			wy := logoArea.Y + (logoArea.H-th)/2 + th + 1
+			msg := "Welcome to alcoh!"
+			wx := logoArea.X + (logoArea.W-renderer.StringWidth(msg)-renderer.StringWidth(verSuffix()))/2
+			c.PutText(wx, wy, msg, v.Theme.Style(v.Theme.Primary).WithBold(true))
+			c.PutText(wx+renderer.StringWidth(msg), wy, verSuffix(), v.Theme.Style(v.Theme.TextMuted))
+		}
 	}
 
 	if m.Modal != model.NoModal {

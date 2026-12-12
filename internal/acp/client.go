@@ -434,16 +434,27 @@ func (b *ClientBackend) emit(ev Event) {
 
 func (b *ClientBackend) handleIncoming(incoming IncomingMessage) {
 	if incoming.Notification != nil {
-		if incoming.Notification.Method != MethodSessionUpdate {
+		switch incoming.Notification.Method {
+		case MethodNotificationUpdate:
+			// 进程级通知是全量快照（与会话无关），直接转为事件交给模型。
+			var snap NotificationSnapshot
+			if err := json.Unmarshal(incoming.Notification.Params, &snap); err != nil {
+				b.emit(&BackendErrorEvent{Err: err})
+				return
+			}
+			b.emit(&NotificationUpdateEvent{Snapshot: snap, Raw: append(json.RawMessage(nil), incoming.Notification.Params...)})
+			return
+		case MethodSessionUpdate:
+			ev, err := DecodeSessionUpdate(incoming.Notification.Params)
+			if err != nil {
+				b.emit(&BackendErrorEvent{Err: err})
+				return
+			}
+			b.emit(ev)
+			return
+		default:
 			return
 		}
-		ev, err := DecodeSessionUpdate(incoming.Notification.Params)
-		if err != nil {
-			b.emit(&BackendErrorEvent{Err: err})
-			return
-		}
-		b.emit(ev)
-		return
 	}
 	if incoming.Request == nil {
 		return
@@ -958,6 +969,22 @@ func (s *clientSession) ListDir(ctx context.Context, path string) ([]FSDirEntry,
 		return nil, err
 	}
 	return decodeFSDirEntries(result.Content)
+}
+
+// ListNotifications 拉取服务端进程级通知的全量快照
+// （alk.cxykevin.top/notification/list，见 ../alkaid0/docs/acp/extension.md
+// §3.14）。声明了能力的连接还会收到服务端主动推送；主动拉取用于重连或
+// 推送丢失时兜底。通知与会话无关，空列表表示一切正常。
+func (b *ClientBackend) ListNotifications(ctx context.Context) (NotificationSnapshot, error) {
+	t, err := b.readyTransport()
+	if err != nil {
+		return NotificationSnapshot{}, err
+	}
+	var snap NotificationSnapshot
+	if err := t.Request(ctx, MethodNotificationList, struct{}{}, &snap); err != nil {
+		return NotificationSnapshot{}, err
+	}
+	return snap, nil
 }
 
 // ListDirAbs 用绝对路径列出服务端目录（fs/read 不带 sessionId，见

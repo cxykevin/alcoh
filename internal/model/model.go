@@ -97,6 +97,11 @@ type AppModel struct {
 	PreSession *SessionState
 	Sessions   []*acp.SessionInfo
 
+	// Notifications 是服务端进程级通知的快照（alk.cxykevin.top/notification），
+	// 与会话无关，只在主页展示。NotificationRevision 用于丢弃乱序/过期快照。
+	Notifications        []acp.Notification
+	NotificationRevision uint64
+
 	HomeSelected int // 首页会话列表选中索引（-1 表示未选中）
 	// HomeListFocused 表示首页会话列表是否处于聚焦状态。默认不聚焦；在输入框
 	// 按左键时置为 true（列表全屏显示并聚焦）。宽度不足时列表隐藏。
@@ -696,6 +701,12 @@ func (m *AppModel) SupportsAlkaid0V06() bool {
 // SupportsCron 报告服务端是否支持会话定时任务查询/删除（alk.cxykevin.top/cron）。
 func (m *AppModel) SupportsCron() bool {
 	return m.AgentCaps.Has(acp.Alkaid0CapabilityCron)
+}
+
+// SupportsNotification 报告服务端是否支持进程级通知
+// （alk.cxykevin.top/notification）；主页通知横幅据此启用。
+func (m *AppModel) SupportsNotification() bool {
+	return m.AgentCaps.Has(acp.Alkaid0CapabilityNotification)
 }
 
 // SupportsGoal 报告服务端是否支持会话 goal（alkaid0 v0.6 协议）。
@@ -1314,6 +1325,12 @@ func (m *AppModel) ApplyEvent(ev acp.Event) {
 		// 直接用推送值替换本地缓存（空字符串表示目标已清除），不进正文。
 		if m.SupportsGoal() && m.HasActive() && e.SessionID == m.Active.ID {
 			m.Active.Goal = e.Goal
+		}
+	case *acp.NotificationUpdateEvent:
+		// 进程级通知快照（alk.cxykevin.top/notification）：与会话无关，
+		// 不做会话门控；模型只保留最新 revision 的快照，主页视图负责展示。
+		if m.SupportsNotification() {
+			m.ApplyNotifications(e.Snapshot)
 		}
 	case *acp.ShellStopEvent:
 		if m.SupportsAlkaid0V05() && m.HasActive() && e.SessionID == m.Active.ID {

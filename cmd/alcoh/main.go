@@ -72,6 +72,9 @@ func newWSBackend(urlStr, cwd string) acp.Backend {
 			// 会话执行中提交的输入入队而不是终止当前生成。是否真正启用
 			// 队列交互还要看服务端是否同时声明 alkaid0 v0.6 与 msgqueue。
 			MsgQueue: true,
+			// 声明进程级通知能力：服务端据此推送 python.venv / companion 等
+			// 进程自身状态，客户端在主页以浅色横幅展示。
+			Notification: true,
 		},
 		CWD: cwd,
 	})

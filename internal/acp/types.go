@@ -379,6 +379,15 @@ type FSAbsMkdirControl interface {
 	MkdirAbs(ctx context.Context, dir string) error
 }
 
+// NotificationControl 暴露进程级通知快照的拉取方法
+// （alk.cxykevin.top/notification/list，见 ../alkaid0/docs/acp/extension.md §3.14）。
+// 服务端声明 notification 能力后会主动推送快照；主动拉取用于重连或推送
+// 丢失时兜底。与 TerminalControl 一样是可选能力，调用方用类型断言按需取用。
+type NotificationControl interface {
+	// ListNotifications 拉取当前通知全量快照（空列表表示一切正常）。
+	ListNotifications(ctx context.Context) (NotificationSnapshot, error)
+}
+
 // FSWriter 暴露会话工作区内的写操作（fs/mkdir）：path 必须是相对会话
 // 工作目录的路径，等价 mkdir -p（递归、幂等）。
 type FSWriter interface {
