@@ -1010,9 +1010,9 @@ func (a *App) settingsKey(ke input.KeyEvent) {
 	}
 	switch ke.Type {
 	case input.KeyUp:
-		m.MoveSettings(-1, model.SettingsRowCount)
+		m.MoveSettings(-1, m.SettingsVisibleRows())
 	case input.KeyDown:
-		m.MoveSettings(1, model.SettingsRowCount)
+		m.MoveSettings(1, m.SettingsVisibleRows())
 	case input.KeyLeft:
 		if m.CycleColorMode(-1) || m.CycleLanguage(-1) {
 			a.saveSettings()
@@ -1022,6 +1022,10 @@ func (a *App) settingsKey(ke input.KeyEvent) {
 			a.saveSettings()
 		}
 	case input.KeyEnter:
+		// 随行服务器分组行：Enter 展开/折叠其参数子行。
+		if m.ToggleSettingsGroup() {
+			return
+		}
 		if m.ToggleSetting() {
 			a.saveSettings()
 			return
@@ -1714,11 +1718,11 @@ func (a *App) dispatchMouse(me input.MouseEvent) {
 		}
 		return
 	case model.ModalSettings:
-		// 设置页 10 行：客户端选项 + 随行服务器参数。
+		// 设置页：滚轮只在当前可见行（折叠时不含随行服务器参数子行）内移动。
 		if me.Button == input.MouseWheelUp {
-			m.MoveSettings(-1, model.SettingsRowCount)
+			m.MoveSettings(-1, m.SettingsVisibleRows())
 		} else if me.Button == input.MouseWheelDown {
-			m.MoveSettings(1, model.SettingsRowCount)
+			m.MoveSettings(1, m.SettingsVisibleRows())
 		}
 		return
 	case model.ModalModel:

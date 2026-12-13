@@ -61,10 +61,20 @@ func TestStartupSettingsEditsRemote(t *testing.T) {
 		defer a.modelMu.RUnlock()
 		return a.model.Modal == model.ModalSettings
 	})
-	// 下移到「默认随行主机」（第 6 行）并输入主机名。
-	for range 6 {
+	// 下移到「随行服务器」分组行（第 6 行），Enter 展开后再下移到
+	// 「默认随行主机」并输入主机名。
+	for range 5 {
 		ft.sendKey(input.SimpleKey(input.KeyDown))
 	}
+	ft.sendKey(input.SimpleKey(input.KeyEnter))
+	waitCondition(t, "companion group expanded", func() bool {
+		a.modelMu.RLock()
+		defer a.modelMu.RUnlock()
+		return a.model.SettingsRemoteExpanded
+	})
+	// 第 7 行是随行控制平面，再下移一行到「默认随行主机」。
+	ft.sendKey(input.SimpleKey(input.KeyDown))
+	ft.sendKey(input.SimpleKey(input.KeyDown))
 	ft.sendKey(input.SimpleKey(input.KeyEnter))
 	for _, r := range "alk-box" {
 		ft.sendKey(input.RuneKey(r, input.ModNone))

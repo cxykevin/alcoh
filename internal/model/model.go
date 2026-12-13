@@ -172,6 +172,9 @@ type AppModel struct {
 	// SettingsEditBuf 是正在编辑的文本，提交后写回 Settings.Remote。
 	SettingsEditing bool
 	SettingsEditBuf string
+	// SettingsRemoteExpanded 表示设置页的「随行服务器」分组是否展开：折叠时
+	// 只显示分组行，展开后才显示 5 个随行服务器参数子行。
+	SettingsRemoteExpanded bool
 
 	// AgentInfo / AgentCaps 记录 initialize 握手得到的服务端标识与能力声明，
 	// 由 app 在 Initialize 成功后写入。用于按能力门控 /server 等命令。
@@ -729,40 +732,96 @@ func (m *AppModel) SupportsSessionDelete() bool {
 	return m.AgentCaps.SupportsSessionDelete()
 }
 
-// SettingsRowCount 是本地设置页的总行数：前 5 行是客户端开关/选项，后 5 行
-// 是 tailnet 直连（随行服务器）参数。
-const SettingsRowCount = 10
+// settingsBaseRowCount 是设置页无需展开就能看到的客户端开关/选项行数。
+const settingsBaseRowCount = 5
 
-// settingsRemoteFirstRow 是第一个随行服务器参数行的下标。
-const settingsRemoteFirstRow = 5
+// settingsRemoteGroupRow 是「随行服务器」折叠分组行的下标（第 6 行）。
+const settingsRemoteGroupRow = settingsBaseRowCount
 
-// SettingsRow 是设置页的一行：Label 为展示名，Value 为当前值。
+// settingsRemoteFirstRow 是展开后第一个随行服务器参数行的下标。
+const settingsRemoteFirstRow = settingsRemoteGroupRow + 1
+
+// SettingsRowCount 是设置页展开后的总行数：5 行客户端选项 + 1 个折叠分组行
+// + 5 行随行服务器参数。
+const SettingsRowCount = settingsRemoteFirstRow + 5
+
+// SettingsRow 是设置页的一行：Label 为展示名，Value 为当前值；Group 标记
+// 折叠分组的标题行（Enter 展开/折叠，不进入文本编辑）。
 type SettingsRow struct {
 	Label string
 	Value string
+	Group bool
 }
 
-// SettingsRows 返回设置页的展示行，下标与 SettingsSelected 一致。
+// SettingsVisibleRows 返回当前可见的设置行数：随行服务器分组折叠时其参数行
+// 不显示，上下移动只在 6 行（5 个选项 + 分组行）内循环。
+func (m *AppModel) SettingsVisibleRows() int {
+	if m.SettingsRemoteExpanded {
+		return SettingsRowCount
+	}
+	return settingsRemoteGroupRow + 1
+}
+
+// SettingsRows 返回设置页的可见行，下标与 SettingsSelected 一致。
 func (m *AppModel) SettingsRows() []SettingsRow {
 	remote := config.RemoteConfig{Port: 7433}
+	configured := false
 	if m.Settings.Remote != nil {
 		remote = *m.Settings.Remote
+		configured = true
 		if remote.Port <= 0 {
 			remote.Port = 7433
 		}
 	}
-	return []SettingsRow{
-		{i18n.T("色彩模式"), m.Settings.ColorMode},
-		{i18n.T("展开思考内容"), settingsBoolLabel(m.Settings.ThinkingExpanded)},
-		{i18n.T("默认展开工具"), settingsBoolLabel(m.Settings.ToolsExpanded)},
-		{i18n.T("语言"), m.Settings.Language},
-		{i18n.T("显示协议细节"), settingsBoolLabel(m.Settings.ShowProtocolDetails)},
-		{i18n.T("随行控制平面"), remote.ControlURL},
-		{i18n.T("默认随行主机"), remote.Hostname},
-		{i18n.T("随行端口"), strconv.Itoa(remote.Port)},
-		{i18n.T("附加信任域"), strings.Join(remote.TrustedDomains, ",")},
-		{i18n.T("登录主机"), remote.LoginURL},
+	rows := []SettingsRow{
+		{i18n.T("色彩模式"), m.Settings.ColorMode, false},
+		{i18n.T("展开思考内容"), settingsBoolLabel(m.Settings.ThinkingExpanded), false},
+		{i18n.T("默认展开工具"), settingsBoolLabel(m.Settings.ToolsExpanded), false},
+		{i18n.T("语言"), m.Settings.Language, false},
+		{i18n.T("显示协议细节"), settingsBoolLabel(m.Settings.ShowProtocolDetails), false},
+		{settingsRemoteGroupLabel(m.SettingsRemoteExpanded), settingsRemoteSummary(remote, configured), true},
 	}
+	if !m.SettingsRemoteExpanded {
+		return rows
+	}
+	return append(rows,
+		SettingsRow{i18n.T("随行控制平面"), remote.ControlURL, false},
+		SettingsRow{i18n.T("默认随行主机"), remote.Hostname, false},
+		SettingsRow{i18n.T("随行端口"), strconv.Itoa(remote.Port), false},
+		SettingsRow{i18n.T("附加信任域"), strings.Join(remote.TrustedDomains, ","), false},
+		SettingsRow{i18n.T("登录主机"), remote.LoginURL, false},
+	)
+}
+
+// settingsRemoteGroupLabel 返回折叠分组行的标题：展开时用 ▾、折叠时用 ▸。
+func settingsRemoteGroupLabel(expanded bool) string {
+	if expanded {
+		return "▾ " + i18n.T("随行服务器")
+	}
+	return "▸ " + i18n.T("随行服务器")
+}
+
+// settingsRemoteSummary 返回分组行右侧的一行摘要：优先默认主机，其次控制
+// 平面；两者都为空时提示未配置。
+func settingsRemoteSummary(remote config.RemoteConfig, configured bool) string {
+	if configured {
+		if remote.Hostname != "" {
+			return remote.Hostname
+		}
+		if remote.ControlURL != "" {
+			return remote.ControlURL
+		}
+	}
+	return i18n.T("（未配置）")
+}
+
+// ToggleSettingsGroup 在「随行服务器」分组行上展开/折叠参数子行。返回是否命中。
+func (m *AppModel) ToggleSettingsGroup() bool {
+	if m.SettingsEditing || m.SettingsSelected != settingsRemoteGroupRow {
+		return false
+	}
+	m.SettingsRemoteExpanded = !m.SettingsRemoteExpanded
+	return true
 }
 
 func settingsBoolLabel(enabled bool) string {
@@ -783,7 +842,7 @@ func (m *AppModel) BeginSettingsEdit() bool {
 }
 
 func (m *AppModel) settingsRowEditable(row int) bool {
-	return row >= settingsRemoteFirstRow && row < SettingsRowCount
+	return m.SettingsRemoteExpanded && row >= settingsRemoteFirstRow && row < SettingsRowCount
 }
 
 // CancelSettingsEdit 放弃当前编辑，保留原值。
@@ -895,7 +954,7 @@ func (m *AppModel) ToggleSetting() bool {
 		m.Settings.ToolsExpanded = !m.Settings.ToolsExpanded
 		m.SyncToolExpansion()
 	case 4:
-		// 显示协议细节（设置页最后一行）：正文里的未知 session update 提示与
+		// 显示协议细节（第 5 行）：正文里的未知 session update 提示与
 		// calling_info 参数块标签，默认关闭。
 		m.Settings.ShowProtocolDetails = !m.Settings.ShowProtocolDetails
 		m.SyncProtocolDetails()

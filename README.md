@@ -281,7 +281,7 @@ agent 经 `run` 工具启动的终端会实时推送到 shells 面板（仅当�
 - `/cd [路径]`：**切换工作区目录**（只影响之后新建的会话，仅主页可用）。无参数打开双栏目录选择器：起点是逻辑根「最近使用」，其右栏依次是本机用户主目录（`/home/<user>`，仅当服务端与本机同机时显示）、系统根 `/`，随后是最近使用目录——系统根是逻辑根的下级目录，左栏留空；进入系统根后左栏变成逻辑根列表，其他目录的左栏是上一级目录的子目录。`↑↓` 选择、`Tab` 切换栏、`Enter` 进入、`←` 上级（系统根回逻辑根）、`s`/空格选中当前目录、`n` 新建文件夹、`/` 跳转路径、`Esc` 关闭。带参数时先经 `fs/read` 确认目标可列举，再直接切换。目录浏览与新建均走服务端 alkaid0 扩展（`fs/read`、`fs/mkdir`，新建时临时开一个以目标目录为 cwd 的会话并在完成后关闭）；最近使用目录直接读写 alcoh 本机的 `dir.history` 文件（按连接 URL 分桶、去重），每次启动都会把当前工作区写入其中；列表同时显示目录与文件（目录黄色、文件普通文字色，只有目录能被回车进入），默认隐藏 `.` 开头的隐藏项，按 `h` 切换显示（`.alkaid0`、`.git` 始终排除）
 - `/effort [unset|low|medium|high|xhigh|max]`：设置推理强度。带参数直接经 `session/set_config_option` 写 `thought_level`；无参数弹出水平滑条（←→ 移动、Enter 确认、Esc 取消）。仅当 agent 公布 `thought_level` config 时可用
 - `/model [value]`：切换模型。带参数直接经 `session/set_config_option`（`type=id`）写模型；无参数弹出垂直模型菜单（↑↓/滚轮 选择、Enter 确认、Esc 取消）。仅当 agent 公布 `category="model"`（或 `configId="model"`）config 时可用；候选值与当前值均取自服务端公布的 `options`/`currentValue`
-- `/settings`：本地设置（`Ctrl+,` 亦可），切换 `colorMode` 等选项并即时保存；后 5 行可直接编辑随行服务器参数（`remote` 段：控制平面、默认主机、端口、信任域、登录主机），`Enter` 进入编辑、再 `Enter` 保存、`Esc` 取消，保存即写入 `config.json`（`-s` 离线启动同样可用）
+- `/settings`：本地设置（`Ctrl+,` 亦可），切换 `colorMode` 等选项并即时保存；随行服务器参数（`remote` 段：控制平面、默认主机、端口、信任域、登录主机）收在第 6 行的「▸ 随行服务器」折叠分组里，`Enter` 展开/折叠；展开后 `Enter` 进入编辑、再 `Enter` 保存、`Esc` 取消，保存即写入 `config.json`（`-s` 离线启动同样可用）
 - `/plugins`：本地配置编辑器（复用 `/server` 的配置树面板）——浏览/新增/删除
   `config.json` 的插件条目（name/command/args/dir/env/disabled 等），编辑即
   保存，插件改动重启 alcoh 后生效

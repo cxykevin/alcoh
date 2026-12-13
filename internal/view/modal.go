@@ -178,7 +178,7 @@ func (v *AppView) drawSettings(c *renderer.Canvas, r renderer.Rect, m *model.App
 	t := v.Theme
 	modal := &widget.Modal{
 		Width:   68,
-		Height:  15,
+		Height:  settingsModalHeight(m),
 		Title:   i18n.T("设置（本地）"),
 		Style:   t.Style(t.BorderActive),
 		Content: settingsContent(t, m),
@@ -186,8 +186,15 @@ func (v *AppView) drawSettings(c *renderer.Canvas, r renderer.Rect, m *model.App
 	modal.Draw(c, r)
 }
 
-// settingsContent 构造设置页内容：前 5 行是客户端选项，后 5 行是随行服务器
-// （remote）连接参数（见 model.SettingsRows）。
+// settingsModalHeight 返回设置页弹窗高度：可见行 + 空行 + 提示行 + ACP 行
+// + 上下边框。随行服务器分组折叠时只有 6 行，展开后多出 5 个参数子行。
+func settingsModalHeight(m *model.AppModel) int {
+	return len(m.SettingsRows()) + 5
+}
+
+// settingsContent 构造设置页内容：前 5 行是客户端选项，第 6 行是「随行服务器」
+// 折叠分组，展开后是 5 个随行服务器（remote）连接参数子行（见
+// model.SettingsRows）。
 func settingsContent(t renderer.Theme, m *model.AppModel) *SettingsContent {
 	return &SettingsContent{
 		Theme:    t,
@@ -218,6 +225,10 @@ func (sc *SettingsContent) Draw(c *renderer.Canvas, r renderer.Rect) {
 		}
 		marker := "  "
 		style := sc.Theme.Style(sc.Theme.Text)
+		if row.Group {
+			// 折叠分组标题行始终加粗，便于与普通参数行区分。
+			style = sc.Theme.Style(sc.Theme.Primary).WithBold(true)
+		}
 		if i == sc.Selected {
 			marker = "❯ "
 			style = sc.Theme.Style(sc.Theme.Primary).WithBold(true)
@@ -235,7 +246,7 @@ func (sc *SettingsContent) Draw(c *renderer.Canvas, r renderer.Rect) {
 		c.PutText(r.X+valueCol, r.Y+i, renderer.Truncate(value, max(r.W-valueCol, 1)), valueStyle)
 	}
 	y := r.Y + len(sc.Rows) + 1
-	hint := i18n.T("↑↓ 选择  ←→ 切换色彩模式 / 语言  Enter 开关/编辑  Esc 关闭")
+	hint := i18n.T("↑↓ 选择  ←→ 切换  Enter 开关/展开/编辑  Esc 关闭")
 	if sc.Editing {
 		hint = i18n.T("Enter 保存  Esc 取消  Backspace 删除")
 	}
