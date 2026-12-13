@@ -156,3 +156,8 @@ func (t *wasmTerm) readLoop() {
 func PromptSecret(string) (string, error) {
 	return "", errors.New("secret input is not supported in the browser build")
 }
+
+// PromptLine 在浏览器构建里不可用：没有同步的标准输入。
+func PromptLine(string) (string, error) {
+	return "", errors.New("line input is not supported in the browser build")
+}

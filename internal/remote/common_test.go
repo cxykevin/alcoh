@@ -95,3 +95,24 @@ func TestTrustedDomainsFor(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyIDNormalizesServerIdentity 验证访问密钥记忆的分桶标识：控制平面与
+// 主机名大小写/尾部斜杠归一，端口 0 回落到默认端口。
+func TestKeyIDNormalizesServerIdentity(t *testing.T) {
+	cases := []struct {
+		controlURL string
+		host       string
+		port       uint16
+		want       string
+	}{
+		{"https://ts.example.com", "alk-box", 7433, "remote:https://ts.example.com/alk-box:7433"},
+		{"https://ts.example.com/", "ALK-Box", 0, "remote:https://ts.example.com/alk-box:7433"},
+		{"", "alk-box", 1234, "remote:/alk-box:1234"},
+		{"  HTTPS://Ts.Example.COM//  ", " alk-box ", 7433, "remote:https://ts.example.com/alk-box:7433"},
+	}
+	for _, c := range cases {
+		if got := KeyID(c.controlURL, c.host, c.port); got != c.want {
+			t.Errorf("KeyID(%q, %q, %d) = %q, want %q", c.controlURL, c.host, c.port, got, c.want)
+		}
+	}
+}

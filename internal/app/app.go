@@ -58,12 +58,15 @@ type App struct {
 	// startupDirPicker 表示启动后要先用目录选择器挑工作目录：远端位置参数
 	// 只给了主机、没给对方路径时置 true（见 openStartupDirPicker）。
 	startupDirPicker bool
-	initialRender    bool
-	commands         chan commandResult
-	runCtx           context.Context
-	cancelRun        context.CancelFunc
-	commandWG        sync.WaitGroup
-	sessionOpID      uint64
+	// startupSettings 表示启动后直接打开本地设置页（-s）：不连接任何 ACP
+	// agent，跳过会话列表、新手引导与 One Shot。
+	startupSettings bool
+	initialRender   bool
+	commands        chan commandResult
+	runCtx          context.Context
+	cancelRun       context.CancelFunc
+	commandWG       sync.WaitGroup
+	sessionOpID     uint64
 	// Session list pagination state; accessed by the event loop and guarded by modelMu.
 	sessionNextCursor string
 	sessionLoading    bool
@@ -288,6 +291,9 @@ func (a *App) SetOnboardingEnabled(v bool) { a.onboardingEnabled = v }
 // SetStartupDirPicker 设置启动后是否先用目录选择器挑工作目录：远端位置参数
 // 只给了主机、没给对方路径时由 main 置 true（见 openStartupDirPicker）。
 func (a *App) SetStartupDirPicker(v bool) { a.startupDirPicker = v }
+
+// SetStartupSettings 设置启动后是否直接打开本地设置页（-s，不连接 agent）。
+func (a *App) SetStartupSettings(v bool) { a.startupSettings = v }
 
 // SetInitialPrompt 设置 One Shot 模式的启动消息：启动完成后自动进入会话视图
 // 并发送该消息。空串表示普通交互启动。
@@ -771,19 +777,25 @@ func (a *App) Run() error {
 	a.withModel(func() {
 		a.model.SetAgentInfo(a.backend.AgentInfo(), a.backend.AgentCapabilities())
 	})
-	// 进程级通知：服务端在 initialize 后会主动补推一次，这里再主动拉取一次
-	// 作为兜底（与推送共用 revision 去重，重复应用无副作用）。
-	a.withModel(a.refreshNotifications)
-	// Initial refresh is asynchronous; the event loop applies its page result.
-	a.refreshSessions()
-	// 判断是否进入新手引导；否则按正常主页流程预创建一个会话（仅当服务端支持
-	// session.delete）。预创建会话承载 agent 广播的 config，使 /effort 与 /model
-	// 在主页命令面板可用；用户新建/恢复会话或程序退出时该空会话被删除。
-	a.maybeStartOnboarding()
-	// 远端位置参数只给了主机、没给对方路径：先让用户挑工作目录，再进入后续流程。
-	a.withModel(a.openStartupDirPicker)
-	// One Shot 模式：自动进入会话视图并发送启动消息。
-	a.sendInitialPrompt()
+	if a.startupSettings {
+		// -s：只编辑本地设置，不连接任何 agent。会话列表、新手引导、目录
+		// 选择器与 One Shot 全部跳过；Esc 关闭设置页后回到空主页。
+		a.withModel(func() { a.model.OpenSettings() })
+	} else {
+		// 进程级通知：服务端在 initialize 后会主动补推一次，这里再主动拉取一次
+		// 作为兜底（与推送共用 revision 去重，重复应用无副作用）。
+		a.withModel(a.refreshNotifications)
+		// Initial refresh is asynchronous; the event loop applies its page result.
+		a.refreshSessions()
+		// 判断是否进入新手引导；否则按正常主页流程预创建一个会话（仅当服务端支持
+		// session.delete）。预创建会话承载 agent 广播的 config，使 /effort 与 /model
+		// 在主页命令面板可用；用户新建/恢复会话或程序退出时该空会话被删除。
+		a.maybeStartOnboarding()
+		// 远端位置参数只给了主机、没给对方路径：先让用户挑工作目录，再进入后续流程。
+		a.withModel(a.openStartupDirPicker)
+		// One Shot 模式：自动进入会话视图并发送启动消息。
+		a.sendInitialPrompt()
+	}
 
 	// 帧写出放到独立 goroutine：Windows 控制台写没有超时，终端停止消费输出时
 	// 同步写会把按键处理一起拖死（见 framewriter.go）。

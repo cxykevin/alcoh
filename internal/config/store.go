@@ -29,6 +29,22 @@ type PluginConfig struct {
 	Disabled bool `json:"disabled"`
 }
 
+// RemoteConfig 是 tailnet 直连（随行服务器）的默认参数：命令行未给出
+// 对应开关时从这里取。访问密钥不写入本文件，按服务器记忆在 conn.keys。
+type RemoteConfig struct {
+	// ControlURL 是 tailnet 控制平面地址（如自建 Headscale 的 https 地址）。
+	ControlURL string `json:"controlURL,omitempty"`
+	// TrustedDomains 是控制平面域名白名单；空表示按 ControlURL 推导。
+	TrustedDomains []string `json:"trustedDomains,omitempty"`
+	// LoginURL 是额外信任的登录主机 URL（Headscale 风格）。
+	LoginURL string `json:"loginURL,omitempty"`
+	// Hostname 是默认连接的 alkaid0 主机名（如 alk-myhost）。设置后，
+	// 启动时未显式指定连接目标就直接连接它。
+	Hostname string `json:"hostname,omitempty"`
+	// Port 是目标 ACP 端口；0 表示使用默认端口 7433。
+	Port int `json:"port,omitempty"`
+}
+
 // Values 是项目本地 TUI 配置。ACP agent 配置不写入此文件。
 type Values struct {
 	Version   int    `json:"version"`
@@ -49,10 +65,17 @@ type Values struct {
 	OnboardingEffort string `json:"onboardingEffort,omitempty"`
 	// Plugins 是启动时加载的本地插件进程（前端插件系统）。
 	Plugins []PluginConfig `json:"plugins,omitempty"`
+	// Remote 是 tailnet 直连的默认参数（默认随行服务器与端口）。nil 表示
+	// 配置文件里没有 remote 段：/plugins 等本地配置编辑器不会凭空生成它。
+	Remote *RemoteConfig `json:"remote,omitempty"`
 }
 
 func Defaults() Values {
-	return Values{Version: currentVersion, ColorMode: "auto", TerminalOutputLimit: 32768}
+	return Values{
+		Version:             currentVersion,
+		ColorMode:           "auto",
+		TerminalOutputLimit: 32768,
+	}
 }
 
 // Path 返回跨平台用户配置路径。WASM/WASI 返回空路径，调用方应使用内存 store。
@@ -104,6 +127,11 @@ func Load() (Values, error) {
 	}
 	if got.TerminalOutputLimit <= 0 {
 		got.TerminalOutputLimit = defaults.TerminalOutputLimit
+	}
+	// 只在文件里已有 remote 段时补默认端口；没有该段保持 nil，避免本地
+	// 配置编辑器（/plugins）凭空多出 remote 节点。
+	if got.Remote != nil && got.Remote.Port <= 0 {
+		got.Remote.Port = 7433
 	}
 	return got, nil
 }

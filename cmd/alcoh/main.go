@@ -244,12 +244,54 @@ func main() {
 	var remoteTrustedDomains valuesFlag
 	flag.Var(&remoteTrustedDomains, "remote-trusted-domain", i18n.T("tailnet 控制平面域名白名单（可重复；默认按 --remote-server 推导）"))
 	remoteLoginURL := flag.String("remote-login-url", "", i18n.T("额外信任的登录主机 URL（Headscale 风格；默认按 --remote-server 推导）"))
+	// -s / --settings：不连接任何 agent，直接打开本地设置页。
+	settingsOnly := flag.Bool("s", false, i18n.T("只打开本地设置页（不连接任何 ACP agent）"))
+	flag.BoolVar(settingsOnly, "settings", false, i18n.T("同 -s"))
 
 	flag.Parse()
 	ws.ApplyExplicit(flag.CommandLine)
 
+	// ---- 本地设置页（-s）：不连接任何 agent ----
+	if *settingsOnly {
+		if flag.NArg() > 0 || *demoFlag || *wsURL != "" || *agent != "" ||
+			flagExplicit("url") || flagExplicit("path") ||
+			flagExplicit("c") || flagExplicit("remote-instant") ||
+			flagExplicit("remote-server") || flagExplicit("remote-auth") ||
+			flagExplicit("remote-port") || flagExplicit("remote-key") ||
+			flagExplicit("remote-trusted-domain") || flagExplicit("remote-login-url") ||
+			*message != "" {
+			fmt.Fprintln(os.Stderr, i18n.T("-s 只用于编辑本地设置，不能与其他连接参数同时使用"))
+			os.Exit(2)
+		}
+	}
+
+	// ---- tailnet 直连默认值：命令行未给出时取配置文件 ----
+	var remoteCfg config.RemoteConfig
+	if settings.Remote != nil {
+		remoteCfg = *settings.Remote
+	}
+	if *remoteControl == "" {
+		*remoteControl = remoteCfg.ControlURL
+	}
+	if len(remoteTrustedDomains) == 0 && len(remoteCfg.TrustedDomains) > 0 {
+		remoteTrustedDomains = append(valuesFlag(nil), remoteCfg.TrustedDomains...)
+	}
+	if *remoteLoginURL == "" {
+		*remoteLoginURL = remoteCfg.LoginURL
+	}
+	if !flagExplicit("remote-port") && remoteCfg.Port > 0 {
+		*remotePort = remoteCfg.Port
+	}
+
 	// ---- --remote-* 互斥与组合校验 ----
 	remoteMode := *remoteInstant != "" || remoteList
+	explicitTarget := *demoFlag || *wsURL != "" || *agent != "" || flagExplicit("url") || flag.NArg() > 0
+	if !remoteMode && !*settingsOnly && !explicitTarget && strings.TrimSpace(remoteCfg.Hostname) != "" {
+		// 配置里有默认随行服务器且用户没指定其它目标：直接连它。
+		*remoteInstant = strings.TrimSpace(remoteCfg.Hostname)
+		remoteMode = true
+		fmt.Fprintf(os.Stderr, i18n.T("使用配置中的默认随行服务器 %s\n"), *remoteInstant)
+	}
 	if remoteMode {
 		if flag.NArg() > 0 {
 			fmt.Fprintln(os.Stderr, i18n.T("--remote-instant / -c 不需要位置参数"))
@@ -382,6 +424,10 @@ func main() {
 	// remoteSetup 是 tailnet 直连模式的资源句柄（转发 + 节点），退出时关闭。
 	var remoteHandle *remoteSetup
 	switch {
+	case *settingsOnly:
+		// -s：只编辑本地设置，不建立任何到 ACP agent 的连接。
+		backend = acp.NewOfflineBackend()
+		dirHistoryKey = "settings"
 	case remoteMode:
 		// 内嵌 tslite 节点 + 本地 7 层转发；目标主机名由 --remote-instant
 		// 指定，或（-c）从 tailnet 上 alk- 实例的 TUI 选择器里挑。
@@ -544,10 +590,11 @@ func main() {
 	a.SetLocalHome(localHome)
 	// 远端位置参数没给路径：启动后先用目录选择器挑对方目录。
 	a.SetStartupDirPicker(wantDirPicker)
+	a.SetStartupSettings(*settingsOnly)
 	// /cd 常用目录直接读写 alcoh 本机文件：每次启动都把当前工作区写入历史
 	// （按连接 URL 分桶、去重），逻辑根因此总是包含启动时的工作目录。
 	// 等用户在选择器里挑了目录再记录，避免把占位的 "/" 写进历史。
-	if !wantDirPicker {
+	if !wantDirPicker && !*settingsOnly {
 		config.RecordDirHistory(dirHistoryKey, sessionCwd)
 	}
 	// One Shot 模式下用户直接发消息，不再需要新手引导。

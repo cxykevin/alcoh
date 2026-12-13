@@ -111,6 +111,7 @@ alcoh -m '你好'
 - `--cwd <dir>`：新建 ACP 会话的工作目录，默认取 alcoh 进程当前目录（`--workdir` 为别名）；
 - `--env KEY=VALUE`：追加环境变量，可重复；
 - `--message <text>` / `-m <text>`：**One Shot 模式**——启动后自动进入会话视图并发送该消息，无需手动输入；复用主页预创建会话（无预创建会话时新建）；
+- `-s` / `--settings`：不连接任何 ACP agent，直接打开本地设置页（服务端不可用、只想改本地配置时使用）；不能与其他连接参数同时给出；
 - `--shutdown-timeout <duration>`：退出时等待 agent 的时长，默认 `2s`；
 
 ### 通过 tailnet 直连（内嵌 tslite，不需要虚拟网卡）
@@ -143,11 +144,32 @@ alcoh -c --remote-auth ''
 - `--remote-server <url>`：控制平面地址（自建 Headscale 等），默认官方 Tailscale；
 - `--remote-auth <key>`：预认证密钥（`tskey-auth-…`）或登录地址；留空则交互登录；
 - `--remote-port <port>`：对方 ACP 端口，默认 `7433`；
-- `--remote-key <key>`：对方访问密钥（alkaid0 `Server.Key`），作为 `?key=` 附加到 WebSocket 地址；
+- `--remote-key <key>`：对方访问密钥（alkaid0 `Server.Key`），作为 `?key=` 附加到 WebSocket 地址；未给出时复用 `-key`，都没有则交互输入（不回显）并在认证成功后询问是否记住；
 - `--remote-timeout <duration>`：等待节点上线的上限（含交互登录），默认 `90s`；
 - 登录状态保存在 alcoh 配置文件同目录的 `remote/`，交互登录链接写入同目录的 `ts_url.txt`；
 - `--remote-*` 不能与 `--demo` / `--ws-url` / `--agent` / `--url` 同时使用，也不接受位置参数；
 - WASM/WASI 目标不支持直连 tailnet（没有系统网络栈）。
+
+### 默认随行服务器与密钥记忆
+
+`~/.config/alcoh/config.json` 的 `remote` 段可保存默认连接参数。命令行未给出对应开关时从这里取；设置了
+`hostname` 且启动时没有其它连接目标（位置参数 / `--ws-url` / `--agent` / `--demo`）时，会直接连接它：
+
+```json
+{
+  "remote": {
+    "controlURL": "https://headscale.example.com",
+    "trustedDomains": ["headscale.example.com"],
+    "loginURL": "",
+    "hostname": "alk-myhost",
+    "port": 7433
+  }
+}
+```
+
+访问密钥不写进 `config.json`，而是按「控制平面 + 主机名 + 端口」记忆在
+`~/.config/alcoh/conn.keys`（0600）。启动时既没有 `-key` / `--remote-key` 也没有记忆时，会提示
+手动输入；认证成功后询问是否记住，输入 `y` 保存。
 
 ---
 

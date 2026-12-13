@@ -107,3 +107,12 @@ func PromptSecret(prompt string) (string, error) {
 	}
 	return line, err
 }
+
+// PromptLine 显示提示并从标准输入读取一行（WASI 无 termios，宿主 pty
+// 若处于回显模式则正常回显）。
+func PromptLine(prompt string) (string, error) {
+	if prompt != "" {
+		_, _ = os.Stderr.WriteString(prompt)
+	}
+	return readSecretLine(os.Stdin)
+}

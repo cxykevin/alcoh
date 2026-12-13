@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +58,18 @@ type Peer struct {
 // IsAlkaid0Hostname 报告主机名是否是 alkaid0 随行节点（alk- 前缀，大小写不敏感）。
 func IsAlkaid0Hostname(name string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), HostnamePrefix)
+}
+
+// KeyID 返回随行服务器访问密钥在 conn.keys 里的分桶标识。同一主机在不同
+// 控制平面下可能是两台机器，所以标识包含控制平面、主机名与端口；统一
+// 小写并去掉控制平面尾部斜杠，使等价写法落到同一条记忆。
+func KeyID(controlURL, host string, port uint16) string {
+	if port == 0 {
+		port = DefaultPort
+	}
+	ctl := strings.ToLower(strings.TrimRight(strings.TrimSpace(controlURL), "/"))
+	h := strings.ToLower(strings.TrimSpace(host))
+	return "remote:" + ctl + "/" + h + ":" + strconv.Itoa(int(port))
 }
 
 // sortPeers 按主机名排序，保证选择器与输出稳定。

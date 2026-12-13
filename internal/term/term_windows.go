@@ -254,3 +254,12 @@ func PromptSecret(prompt string) (string, error) {
 	}
 	return line, err
 }
+
+// PromptLine 显示提示并从标准输入读取一行（正常回显），用于启动前的
+// 是否类询问。
+func PromptLine(prompt string) (string, error) {
+	if prompt != "" {
+		fmt.Fprint(os.Stderr, prompt)
+	}
+	return readSecretLine(os.Stdin)
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cxykevin/alcoh/internal/acp"
+	"github.com/cxykevin/alcoh/internal/config"
 	"github.com/cxykevin/alcoh/internal/i18n"
 	"github.com/cxykevin/alcoh/internal/remote"
 	"github.com/cxykevin/alcoh/internal/term"
@@ -120,16 +121,11 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 	fmt.Fprintf(os.Stderr, i18n.T("已通过 tailnet 连接 %s，本地转发 %s → %s\n"),
 		host, proxy.Addr(), proxy.Target())
 
-	urlStr := proxy.WSURL(cfg.Endpoint, cfg.Key)
-	// 本地转发就绪后先做一次 WS 握手预检：只有认证失败（401/403）才提前
-	// 报出可操作的提示，避免用户拿到裸的 "websocket: bad handshake"。
-	if status, perr := acp.ProbeWSAuth(context.Background(), urlStr, 5*time.Second); perr != nil && acp.IsWSAuthFailure(status) {
+	urlStr, err := resolveRemoteAccessKey(proxy, host, cfg)
+	if err != nil {
 		_ = proxy.Close()
 		cleanupNode()
-		if cfg.Key == "" {
-			return remoteSetup{}, errors.New(i18n.T("目标 %s 拒绝了未携带访问密钥的连接（HTTP %d）：请用 --remote-key 或 -key 指定 alkaid0 的 Server.Key", host, status))
-		}
-		return remoteSetup{}, errors.New(i18n.T("目标 %s 拒绝了访问密钥（HTTP %d）：--remote-key / -key 与 alkaid0 的 Server.Key 不一致", host, status))
+		return remoteSetup{}, err
 	}
 	return remoteSetup{
 		Backend:       newWSBackend(urlStr, cfg.CWD),
@@ -140,4 +136,83 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 			cleanupNode()
 		},
 	}, nil
+}
+
+// remoteKeyProbeTimeout 是访问密钥预检（本地转发 → tailnet → 对端握手）的超时。
+const remoteKeyProbeTimeout = 10 * time.Second
+
+// maxRemoteKeyTries 是 tailnet 直连时交互输入访问密钥的最多尝试次数。
+const maxRemoteKeyTries = 3
+
+// resolveRemoteAccessKey 决定转发到 alkaid0 时使用的访问密钥：
+//   - --remote-key / -key 显式给出时直接使用（不落盘）；
+//   - 否则读取该随行服务器的记忆（conn.keys）；
+//   - 都没有则提示用户手动输入（不回显）；认证成功后询问是否记住。
+//
+// 记忆里的密钥失效（401/403）时先清除，再走交互输入；非认证错误不据此
+// 索要密钥，交给主连接报错。
+func resolveRemoteAccessKey(proxy *remote.Proxy, host string, cfg remoteSetupConfig) (string, error) {
+	keyID := remote.KeyID(cfg.ControlURL, host, cfg.Port)
+	urlFor := func(key string) string { return proxy.WSURL(cfg.Endpoint, key) }
+	key := strings.TrimSpace(cfg.Key)
+	remembered := false
+	if key == "" {
+		key = config.LoadConnKey(keyID)
+		remembered = key != ""
+	}
+	entered := false
+	tries := 0
+	for {
+		status, perr := acp.ProbeWSAuth(context.Background(), urlFor(key), remoteKeyProbeTimeout)
+		if perr == nil {
+			if entered && key != "" && askRememberRemoteKey(host) {
+				if err := config.SaveConnKey(keyID, key); err != nil {
+					fmt.Fprintln(os.Stderr, i18n.T("记住访问密钥失败: %s", err))
+				}
+			}
+			return urlFor(key), nil
+		}
+		if !acp.IsWSAuthFailure(status) {
+			// 网络不可达 / 端点不是 WS 等：不当作密钥问题。
+			return urlFor(key), nil
+		}
+		if remembered {
+			_ = config.SaveConnKey(keyID, "")
+			remembered = false
+			key = ""
+			fmt.Fprintln(os.Stderr, i18n.T("记住的访问密钥已失效，已清除"))
+		}
+		if tries >= maxRemoteKeyTries {
+			return "", errors.New(i18n.T("访问密钥连续 %d 次认证失败", maxRemoteKeyTries))
+		}
+		tries++
+		prompt := i18n.T("请输入 %s 的访问密钥（输入不回显）: ", host)
+		if tries > 1 || key != "" {
+			prompt = i18n.T("%s 的访问密钥认证失败（HTTP %d），请重新输入（输入不回显）: ", host, status)
+		}
+		line, err := term.PromptSecret(prompt)
+		if err != nil && strings.TrimSpace(line) == "" {
+			return "", errors.New(i18n.T("读取访问密钥失败: %s", err))
+		}
+		key = strings.TrimSpace(line)
+		if key == "" {
+			return "", errors.New(i18n.T("访问密钥为空，已取消连接"))
+		}
+		entered = true
+	}
+}
+
+// askRememberRemoteKey 询问是否把刚输入并通过认证的访问密钥记入 conn.keys；
+// 非交互输入（读取失败）按"不记住"处理。
+func askRememberRemoteKey(host string) bool {
+	answer, err := term.PromptLine(i18n.T("记住 %s 的访问密钥？下次启动自动使用 [y/N]: ", host))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes", "是":
+		return true
+	default:
+		return false
+	}
 }
