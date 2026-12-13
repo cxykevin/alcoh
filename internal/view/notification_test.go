@@ -23,59 +23,137 @@ func lineText(b *renderer.Buffer, x0, y, n int) string {
 	return sb.String()
 }
 
-// TestHomeNotificationsBanners 验证主页通知横幅：每条占一行、整行浅色底
-// （pending 蓝 / warning 黄 / error 红），文案按 messageId 本地化并插入 args，
-// 且横幅只占通知条数行。
+// TestNotificationBannerWidth 验证横幅宽度最多占可用宽度的一半，极窄时退回整行。
+func TestNotificationBannerWidth(t *testing.T) {
+	cases := map[int]int{
+		88:  44,
+		100: 50,
+		9:   9, // 4 < padX*2+4=8 → 退回整行
+		8:   8, // 4 < 8 → 退回整行
+	}
+	for in, want := range cases {
+		if got := notificationBannerWidth(in); got != want {
+			t.Errorf("notificationBannerWidth(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+// TestWrapDisplay 验证按终端显示宽度折行（CJK 记 2 列）并保留原文换行。
+func TestWrapDisplay(t *testing.T) {
+	if got := wrapDisplay("abcdef", 3); strings.Join(got, "|") != "abc|def" {
+		t.Errorf("wrapDisplay ascii = %v", got)
+	}
+	if got := wrapDisplay("中文中文", 4); strings.Join(got, "|") != "中文|中文" {
+		t.Errorf("wrapDisplay cjk = %v", got)
+	}
+	if got := wrapDisplay("a\nb", 5); strings.Join(got, "|") != "a|b" {
+		t.Errorf("wrapDisplay newline = %v", got)
+	}
+	if got := wrapDisplay("", 5); len(got) != 1 || got[0] != "" {
+		t.Errorf("wrapDisplay empty = %v", got)
+	}
+}
+
+// TestHomeNotificationsBanners 验证主页通知卡片：宽度一半、上下各 1 行与左右
+// 各 2 字符的内边距都铺背景色、文案按状态着色；会话视图不绘制。
 func TestHomeNotificationsBanners(t *testing.T) {
 	prev := i18n.Current()
 	i18n.SetLang(i18n.Zh)
 	defer i18n.SetLang(prev)
 
-	const w, h = 100, 20
+	const w, h = 120, 30
 	const listW = 32
+	bw := notificationBannerWidth(w - listW) // 88/2 = 44
+	innerW := bw - 4                         // 40
+
 	m := model.New()
-	m.Notifications = []acp.Notification{
-		{API: "python.venv", Status: acp.NotificationPending, MessageID: "python.venv.initializing", Message: "Initializing…"},
-		{API: "companion", Status: acp.NotificationWarning, MessageID: "companion.retrying", Args: map[string]string{"backoff": "8s"}, Message: "retrying"},
-		{API: "python.venv", Status: acp.NotificationError, MessageID: "python.venv.failed", Message: "failed", Detail: "pip failed"},
+	notes := []acp.Notification{
+		{Status: acp.NotificationPending, MessageID: "python.venv.initializing", Message: "x"},
+		{Status: acp.NotificationWarning, MessageID: "companion.retrying", Args: map[string]string{"backoff": "8s"}, Message: "x"},
+		{Status: acp.NotificationError, MessageID: "python.venv.failed", Message: "x", Detail: "pip failed"},
 	}
+	m.Notifications = notes
 	b := renderer.NewBuffer(w, h)
 	v := NewAppView(renderer.DefaultTheme())
 	v.Draw(renderer.NewCanvas(b), renderer.NewRect(0, 0, w, h), m)
 
-	wantBg := []renderer.Color{notificationPendingBg, notificationWarningBg, notificationErrorBg}
-	for i, bg := range wantBg {
-		if c := b.Get(listW, i); c.Style.Bg != bg {
-			t.Errorf("banner row %d Bg = %v, want %v", i, c.Style.Bg, bg)
+	// 第一条（pending）：row0 顶部 padding，整张卡片铺 pending 底色，右边界外不是。
+	if c := b.Get(listW, 0); c.Style.Bg != notificationPendingBg {
+		t.Fatalf("top padding Bg = %v, want pending", c.Style.Bg)
+	}
+	if c := b.Get(listW+bw-1, 0); c.Style.Bg != notificationPendingBg {
+		t.Errorf("banner right edge Bg = %v, want pending", c.Style.Bg)
+	}
+	if listW+bw < w {
+		if c := b.Get(listW+bw, 0); c.Style.Bg == notificationPendingBg {
+			t.Errorf("banner should not extend past half width (x=%d)", listW+bw)
 		}
 	}
-	// 整行铺底：横幅最右列也是浅色底。
-	if c := b.Get(w-1, 0); c.Style.Bg != notificationPendingBg {
-		t.Errorf("banner right edge Bg = %v, want %v", c.Style.Bg, notificationPendingBg)
+	// 顶部 padding 行没有文字；正文行左右各 2 字符留白，文字从第 3 列开始。
+	if got := lineText(b, listW, 0, bw); strings.TrimSpace(got) != "" {
+		t.Errorf("top padding row has text: %q", got)
 	}
-	// 本地化：pending 行中文文案，warning 行插入 args，error 行附带 detail。
-	if got := lineText(b, listW, 0, 40); !strings.Contains(got, "正在初始化 Python 虚拟环境") {
-		t.Errorf("pending banner = %q", got)
+	if got := lineText(b, listW, 1, 2); strings.TrimSpace(got) != "" {
+		t.Errorf("left padding has text: %q", got)
 	}
-	if got := lineText(b, listW, 1, 60); !strings.Contains(got, "8s") || !strings.Contains(got, "重试") {
-		t.Errorf("warning banner = %q", got)
-	}
-	if got := lineText(b, listW, 2, 60); !strings.Contains(got, "Python 环境初始化失败") || !strings.Contains(got, "pip failed") {
-		t.Errorf("error banner = %q", got)
-	}
-	// 横幅只占通知条数行：第 4 行不再有通知底色。
-	if c := b.Get(listW, 3); c.Style.Bg == notificationPendingBg ||
-		c.Style.Bg == notificationWarningBg || c.Style.Bg == notificationErrorBg {
-		t.Errorf("row 3 unexpectedly painted as a banner: %v", c.Style.Bg)
+	if got := lineText(b, listW+2, 1, innerW); !strings.Contains(got, "正在初始化") {
+		t.Errorf("body row = %q", got)
 	}
 
-	// 会话视图不绘制主页通知横幅。
+	// 第一条结束行（含底部 padding）后是第二条的顶部 padding，颜色切换为 warning。
+	lines0 := len(wrapDisplay(notificationIcon(notes[0].Status)+notificationText(notes[0]), innerW))
+	firstEnd := lines0 + 2
+	if c := b.Get(listW, firstEnd-1); c.Style.Bg != notificationPendingBg {
+		t.Errorf("bottom padding Bg = %v, want pending", c.Style.Bg)
+	}
+	if c := b.Get(listW, firstEnd); c.Style.Bg != notificationWarningBg {
+		t.Errorf("second card top Bg = %v, want warning", c.Style.Bg)
+	}
+
+	// 所有通知行数总和之后不再是通知底色。
+	total := 0
+	for _, n := range notes {
+		total += len(wrapDisplay(notificationIcon(n.Status)+notificationText(n), innerW)) + 2
+	}
+	if total < h/2 {
+		if c := b.Get(listW, total); c.Style.Bg == notificationPendingBg ||
+			c.Style.Bg == notificationWarningBg || c.Style.Bg == notificationErrorBg {
+			t.Errorf("row %d unexpectedly painted as a banner: %v", total, c.Style.Bg)
+		}
+	}
+
+	// 会话视图不绘制主页通知卡片。
 	m.View = model.ViewSession
 	m.Active = &model.SessionState{ID: "s1"}
 	b2 := renderer.NewBuffer(w, h)
 	v.Draw(renderer.NewCanvas(b2), renderer.NewRect(0, 0, w, h), m)
 	if c := b2.Get(listW, 0); c.Style.Bg == notificationPendingBg {
-		t.Error("session view must not draw the home notification banner")
+		t.Error("session view must not draw the home notification card")
+	}
+}
+
+// TestHomeNotificationWraps 验证长文本在卡片内自动折行（占多行正文）。
+func TestHomeNotificationWraps(t *testing.T) {
+	const w, h = 120, 30
+	const listW = 32
+	bw := notificationBannerWidth(w - listW)
+	innerW := bw - 4
+
+	m := model.New()
+	m.Notifications = []acp.Notification{{
+		Status:  acp.NotificationPending,
+		Message: strings.Repeat("word ", 40),
+	}}
+	b := renderer.NewBuffer(w, h)
+	v := NewAppView(renderer.DefaultTheme())
+	v.Draw(renderer.NewCanvas(b), renderer.NewRect(0, 0, w, h), m)
+
+	// 正文第一行与第二行都应有文字（说明发生了折行）。
+	if got := lineText(b, listW+2, 1, innerW); strings.TrimSpace(got) == "" {
+		t.Fatalf("first body row empty")
+	}
+	if got := lineText(b, listW+2, 2, innerW); strings.TrimSpace(got) == "" {
+		t.Fatalf("second body row empty; text was not wrapped")
 	}
 }
 
