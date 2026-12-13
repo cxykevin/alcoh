@@ -1,4 +1,4 @@
-//go:build !js && !wasip1
+//go:build !js && !wasip1 && tslite
 
 package main
 
@@ -26,6 +26,10 @@ type remoteSetupConfig struct {
 	ControlURL string
 	// AuthKey 是预认证密钥；为空走交互登录。
 	AuthKey string
+	// TrustedDomains 是控制平面域名白名单；为空时按 ControlURL 自动推导。
+	TrustedDomains []string
+	// LoginURL 是额外信任的登录主机（Headscale 风格）；为空时按 ControlURL 推导。
+	LoginURL string
 	// Timeout 是等待节点上线的上限。
 	Timeout time.Duration
 	// Port 是目标 alkaid0 的 ACP 端口。
@@ -57,10 +61,12 @@ type remoteSetup struct {
 func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 	loginURLPath := remote.LoginURLPathNear(cfg.ConfigPath)
 	node := remote.Open(remote.Options{
-		StateDir:   remote.StateDirNear(cfg.ConfigPath),
-		ControlURL: cfg.ControlURL,
-		AuthKey:    cfg.AuthKey,
-		Timeout:    cfg.Timeout,
+		StateDir:       remote.StateDirNear(cfg.ConfigPath),
+		ControlURL:     cfg.ControlURL,
+		AuthKey:        cfg.AuthKey,
+		TrustedDomains: cfg.TrustedDomains,
+		LoginURL:       cfg.LoginURL,
+		Timeout:        cfg.Timeout,
 		AuthURL: func(u string) {
 			fmt.Fprintf(os.Stderr, i18n.T("请在浏览器打开以下链接完成 tailnet 登录：\n%s\n"), u)
 			fmt.Fprintf(os.Stderr, i18n.T("链接已写入 %s\n"), loginURLPath)

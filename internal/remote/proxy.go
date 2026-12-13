@@ -1,4 +1,4 @@
-//go:build !js && !wasip1
+//go:build !js && !wasip1 && tslite
 
 package remote
 
@@ -10,9 +10,6 @@ import (
 	"net/url"
 	"strconv"
 )
-
-// DialFunc 是 tailnet 拨号函数（Node.DialContext 满足它）。
-type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Proxy 是本地 7 层转发：在 127.0.0.1 的随机端口上接收 HTTP 请求，原样
 // 转发给 tailnet 上的目标主机（含 WebSocket Upgrade）。底层连接由 tslite

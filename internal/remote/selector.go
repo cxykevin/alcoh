@@ -1,4 +1,4 @@
-//go:build !js && !wasip1
+//go:build !js && !wasip1 && tslite
 
 package remote
 
@@ -10,9 +10,6 @@ import (
 	"github.com/cxykevin/alcoh/internal/renderer"
 	"github.com/cxykevin/alcoh/internal/term"
 )
-
-// ErrCancelled 表示用户取消了选择（Esc / q / 终端退出）。
-var ErrCancelled = errors.New("已取消")
 
 // PickPeer 用全屏 TUI 让用户选择一台 alkaid0 实例：↑/↓（或 k/j）移动、
 // 回车确认、Esc/q 取消。调用方负责在之后继续使用该终端（进入主界面）。

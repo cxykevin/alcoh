@@ -56,6 +56,11 @@ jobs:
             go build -trimpath -ldflags="-s -w" \
             -o alcoh-linux-arm64 ./cmd/alcoh
 
+      - name: 校验 tailnet 直连可编译（tslite 标签）
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -tags tslite -o /dev/null ./cmd/alcoh
+
       - name: UPX 极限压缩
         run: |
           upx --best --lzma alcoh-linux-amd64
@@ -144,6 +149,13 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           go test -v ./...
+
+      - name: tailnet 直连测试（tslite 标签）
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go test -tags tslite -count=1 ./internal/remote
 
   build-msix:
     runs-on: windows-latest

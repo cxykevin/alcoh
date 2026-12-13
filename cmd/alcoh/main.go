@@ -241,6 +241,9 @@ func main() {
 	remoteTimeout := flag.Duration("remote-timeout", 90*time.Second, i18n.T("等待 tailnet 节点上线的上限（含交互登录）"))
 	var remoteList bool
 	flag.BoolVar(&remoteList, "c", false, i18n.T("启动时检索 tailnet 上所有 alk- 前缀的 alkaid0 实例并选择"))
+	var remoteTrustedDomains valuesFlag
+	flag.Var(&remoteTrustedDomains, "remote-trusted-domain", i18n.T("tailnet 控制平面域名白名单（可重复；默认按 --remote-server 推导）"))
+	remoteLoginURL := flag.String("remote-login-url", "", i18n.T("额外信任的登录主机 URL（Headscale 风格；默认按 --remote-server 推导）"))
 
 	flag.Parse()
 	ws.ApplyExplicit(flag.CommandLine)
@@ -387,14 +390,16 @@ func main() {
 			cfgPath = ""
 		}
 		handle, err := setupRemote(remoteSetupConfig{
-			Instant:    *remoteInstant,
-			List:       remoteList,
-			ControlURL: *remoteControl,
-			AuthKey:    *remoteAuth,
-			Timeout:    *remoteTimeout,
-			Port:       uint16(*remotePort),
-			Key:        *remoteKey,
-			Endpoint:   endpoint,
+			Instant:        *remoteInstant,
+			List:           remoteList,
+			ControlURL:     *remoteControl,
+			AuthKey:        *remoteAuth,
+			TrustedDomains: remoteTrustedDomains,
+			LoginURL:       *remoteLoginURL,
+			Timeout:        *remoteTimeout,
+			Port:           uint16(*remotePort),
+			Key:            *remoteKey,
+			Endpoint:       endpoint,
 			CWD: func() string {
 				c := *cwd
 				if c == "" {

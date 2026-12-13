@@ -115,6 +115,10 @@ alcoh -m '你好'
 
 ### 通过 tailnet 直连（内嵌 tslite，不需要虚拟网卡）
 
+> **需要带 `-tags tslite` 构建**：tslite 依赖较大，默认构建只编入占位桩，`--remote-*` 会提示
+> “当前二进制未编入 tailnet 直连支持”。要启用该功能，用
+> `go build -tags tslite -o alcoh ./cmd/alcoh`（或用同标签的发行版）。
+
 alcoh 内嵌与服务端随行（companion）相同的 `github.com/cxykevin/tslite` 节点：完全跑在用户态
 网络栈里，**不创建 tun 设备、不改系统路由、不注册虚拟网卡**。连上 tailnet 后在本地起一个
 HTTP 反向代理（含 WebSocket Upgrade，即 7 层转发），把 alcoh 的 WebSocket 流量转发到目标
