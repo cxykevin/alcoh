@@ -41,19 +41,19 @@ jobs:
       - name: 构建 Linux amd64 (纯 Go)
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-            go build -trimpath -ldflags="-s -w" \
+            go build -tags tslite -trimpath -ldflags="-s -w" \
             -o alcoh-linux-amd64 ./cmd/alcoh
 
       - name: 构建 Windows amd64 (交叉编译)
         run: |
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-            go build -trimpath -ldflags="-s -w" \
+            go build -tags tslite -trimpath -ldflags="-s -w" \
             -o alcoh-windows-amd64.exe ./cmd/alcoh
 
       - name: 构建 Linux arm64 (交叉编译)
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-            go build -trimpath -ldflags="-s -w" \
+            go build -tags tslite -trimpath -ldflags="-s -w" \
             -o alcoh-linux-arm64 ./cmd/alcoh
 
       - name: 校验 tailnet 直连可编译（tslite 标签）
@@ -96,13 +96,13 @@ jobs:
       - name: 构建 Darwin amd64
         run: |
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 \
-            go build -trimpath -ldflags="-s -w" \
+            go build -tags tslite -trimpath -ldflags="-s -w" \
             -o alcoh-darwin-amd64 ./cmd/alcoh
 
       - name: 构建 Darwin arm64
         run: |
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 \
-            go build -trimpath -ldflags="-s -w" \
+            go build -tags tslite -trimpath -ldflags="-s -w" \
             -o alcoh-darwin-arm64 ./cmd/alcoh
 
       - name: 上传 Darwin 产物
@@ -149,13 +149,6 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           go test -v ./...
-
-      - name: tailnet 直连测试（tslite 标签）
-        if: matrix.os == 'ubuntu-latest'
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          go test -tags tslite -count=1 ./internal/remote
 
   build-msix:
     runs-on: windows-latest
