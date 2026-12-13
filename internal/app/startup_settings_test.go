@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cxykevin/alcoh/internal/acp"
+	"github.com/cxykevin/alcoh/internal/config"
 	"github.com/cxykevin/alcoh/internal/input"
 	"github.com/cxykevin/alcoh/internal/model"
 )
@@ -44,4 +45,43 @@ func TestStartupSettingsOpensSettingsWithoutBackend(t *testing.T) {
 	if preSession != nil {
 		t.Fatalf("pre-session = %#v, want nil in -s mode", preSession)
 	}
+}
+
+// TestStartupSettingsEditsRemote 验证 -s 设置页可直接编辑随行服务器参数并
+// 写回 config.json（无任何 agent 连接）。
+func TestStartupSettingsEditsRemote(t *testing.T) {
+	setConfigDir(t)
+	ft := newFakeTerm()
+	a := New(ft, acp.NewOfflineBackend())
+	a.SetStartupSettings(true)
+	done := runApp(t, a)
+
+	waitCondition(t, "settings modal opened", func() bool {
+		a.modelMu.RLock()
+		defer a.modelMu.RUnlock()
+		return a.model.Modal == model.ModalSettings
+	})
+	// 下移到「默认随行主机」（第 6 行）并输入主机名。
+	for range 6 {
+		ft.sendKey(input.SimpleKey(input.KeyDown))
+	}
+	ft.sendKey(input.SimpleKey(input.KeyEnter))
+	for _, r := range "alk-box" {
+		ft.sendKey(input.RuneKey(r, input.ModNone))
+	}
+	ft.sendKey(input.SimpleKey(input.KeyEnter))
+
+	waitCondition(t, "remote hostname saved", func() bool {
+		values, err := config.Load()
+		return err == nil && values.Remote != nil && values.Remote.Hostname == "alk-box"
+	})
+
+	ft.sendKey(input.SimpleKey(input.KeyEsc))
+	waitCondition(t, "settings modal closed", func() bool {
+		a.modelMu.RLock()
+		defer a.modelMu.RUnlock()
+		return a.model.Modal == model.NoModal
+	})
+	quitApp(ft)
+	waitRun(t, done)
 }

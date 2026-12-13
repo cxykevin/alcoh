@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/cxykevin/alcoh/internal/acp"
-	"github.com/cxykevin/alcoh/internal/config"
 	"github.com/cxykevin/alcoh/internal/i18n"
 	"github.com/cxykevin/alcoh/internal/model"
 	"github.com/cxykevin/alcoh/internal/renderer"
@@ -178,37 +177,42 @@ func (v *AppView) drawConfirm(c *renderer.Canvas, r renderer.Rect) {
 func (v *AppView) drawSettings(c *renderer.Canvas, r renderer.Rect, m *model.AppModel) {
 	t := v.Theme
 	modal := &widget.Modal{
-		Width:  68,
-		Height: 10,
-		Title:  i18n.T("设置（本地）"),
-		Style:  t.Style(t.BorderActive),
-		Content: &SettingsContent{
-			Theme:    t,
-			Values:   m.Settings,
-			Selected: m.SettingsSelected,
-			ACPCount: protocolUpdateCount(m),
-		},
+		Width:   68,
+		Height:  15,
+		Title:   i18n.T("设置（本地）"),
+		Style:   t.Style(t.BorderActive),
+		Content: settingsContent(t, m),
 	}
 	modal.Draw(c, r)
+}
+
+// settingsContent 构造设置页内容：前 5 行是客户端选项，后 5 行是随行服务器
+// （remote）连接参数（见 model.SettingsRows）。
+func settingsContent(t renderer.Theme, m *model.AppModel) *SettingsContent {
+	return &SettingsContent{
+		Theme:    t,
+		Rows:     m.SettingsRows(),
+		Selected: m.SettingsSelected,
+		Editing:  m.SettingsEditing,
+		EditBuf:  m.SettingsEditBuf,
+		ACPCount: protocolUpdateCount(m),
+	}
 }
 
 // SettingsContent 是可键盘操作的本地设置列表。
 type SettingsContent struct {
 	Theme    renderer.Theme
-	Values   config.Values
+	Rows     []model.SettingsRow
 	Selected int
+	// Editing 表示选中的随行服务器参数行正在编辑；EditBuf 是编辑缓冲。
+	Editing  bool
+	EditBuf  string
 	ACPCount int
 }
 
 func (sc *SettingsContent) Draw(c *renderer.Canvas, r renderer.Rect) {
-	rows := []struct{ label, value string }{
-		{i18n.T("色彩模式"), sc.Values.ColorMode},
-		{i18n.T("展开思考内容"), onOff(sc.Values.ThinkingExpanded)},
-		{i18n.T("默认展开工具"), onOff(sc.Values.ToolsExpanded)},
-		{i18n.T("语言"), sc.Values.Language},
-		{i18n.T("显示协议细节"), onOff(sc.Values.ShowProtocolDetails)},
-	}
-	for i, row := range rows {
+	const valueCol = 22
+	for i, row := range sc.Rows {
 		if r.Y+i >= r.Y+r.H {
 			break
 		}
@@ -218,12 +222,25 @@ func (sc *SettingsContent) Draw(c *renderer.Canvas, r renderer.Rect) {
 			marker = "❯ "
 			style = sc.Theme.Style(sc.Theme.Primary).WithBold(true)
 		}
-		c.PutText(r.X, r.Y+i, marker+row.label, style)
-		c.PutText(r.X+30, r.Y+i, renderer.Truncate(row.value, r.W-30), sc.Theme.Style(sc.Theme.TextMuted))
+		c.PutText(r.X, r.Y+i, marker+row.Label, style)
+		value := row.Value
+		valueStyle := sc.Theme.Style(sc.Theme.TextMuted)
+		if i == sc.Selected && sc.Editing {
+			// 编辑中：显示输入缓冲与光标标记，使用正文主色便于辨识。
+			value = sc.EditBuf + "|"
+			valueStyle = sc.Theme.Style(sc.Theme.Primary)
+		} else if value == "" {
+			value = i18n.T("（未设置）")
+		}
+		c.PutText(r.X+valueCol, r.Y+i, renderer.Truncate(value, max(r.W-valueCol, 1)), valueStyle)
 	}
-	y := r.Y + len(rows) + 1
+	y := r.Y + len(sc.Rows) + 1
+	hint := i18n.T("↑↓ 选择  ←→ 切换色彩模式 / 语言  Enter 开关/编辑  Esc 关闭")
+	if sc.Editing {
+		hint = i18n.T("Enter 保存  Esc 取消  Backspace 删除")
+	}
 	if y < r.Y+r.H {
-		c.PutText(r.X, y, i18n.T("←→ 切换色彩模式 / 语言    Enter 切换开关    Esc 关闭"), sc.Theme.Style(sc.Theme.TextMuted))
+		c.PutText(r.X, y, renderer.Truncate(hint, r.W), sc.Theme.Style(sc.Theme.TextMuted))
 	}
 	y++
 	if y < r.Y+r.H {

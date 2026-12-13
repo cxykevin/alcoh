@@ -988,11 +988,31 @@ func splitFirstToken(text string) (name, rest string) {
 
 func (a *App) settingsKey(ke input.KeyEvent) {
 	m := a.model
+	// 随行服务器参数行编辑态：文本输入、Enter 保存、Esc 取消、Backspace 删除。
+	if m.SettingsEditing {
+		switch ke.Type {
+		case input.KeyEnter:
+			if m.CommitSettingsEdit() {
+				a.saveSettings()
+			}
+		case input.KeyEsc:
+			m.CancelSettingsEdit()
+		case input.KeyBackspace, input.KeyDelete:
+			m.BackspaceSettingsEdit()
+		case input.KeyPaste:
+			for _, r := range ke.Text {
+				m.AppendSettingsRune(r)
+			}
+		case input.KeyRune:
+			m.AppendSettingsRune(ke.Rune)
+		}
+		return
+	}
 	switch ke.Type {
 	case input.KeyUp:
-		m.MoveSettings(-1, 5)
+		m.MoveSettings(-1, model.SettingsRowCount)
 	case input.KeyDown:
-		m.MoveSettings(1, 5)
+		m.MoveSettings(1, model.SettingsRowCount)
 	case input.KeyLeft:
 		if m.CycleColorMode(-1) || m.CycleLanguage(-1) {
 			a.saveSettings()
@@ -1004,7 +1024,10 @@ func (a *App) settingsKey(ke input.KeyEvent) {
 	case input.KeyEnter:
 		if m.ToggleSetting() {
 			a.saveSettings()
+			return
 		}
+		// 随行服务器参数行：Enter 进入文本编辑（提交时自动保存）。
+		m.BeginSettingsEdit()
 	case input.KeyEsc:
 		m.SetModal(model.NoModal)
 	}
@@ -1691,11 +1714,11 @@ func (a *App) dispatchMouse(me input.MouseEvent) {
 		}
 		return
 	case model.ModalSettings:
-		// 设置页共 5 行（色彩模式 / 思考 / 工具 / 语言 / 协议细节）。
+		// 设置页 10 行：客户端选项 + 随行服务器参数。
 		if me.Button == input.MouseWheelUp {
-			m.MoveSettings(-1, 5)
+			m.MoveSettings(-1, model.SettingsRowCount)
 		} else if me.Button == input.MouseWheelDown {
-			m.MoveSettings(1, 5)
+			m.MoveSettings(1, model.SettingsRowCount)
 		}
 		return
 	case model.ModalModel:

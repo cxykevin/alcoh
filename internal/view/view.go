@@ -124,8 +124,11 @@ func (v *AppView) modalHeight(m *model.AppModel) int {
 				h = 8
 			}
 		}
-	case model.ModalHelp, model.ModalSettings:
+	case model.ModalHelp:
 		h = 10
+	case model.ModalSettings:
+		// 5 行客户端选项 + 5 行随行服务器参数 + 提示/ACP 行，另加边框。
+		h = 15
 	case model.ModalEffort:
 		h = 8
 	case model.ModalModel:
@@ -241,9 +244,9 @@ func (v *AppView) drawModalAtInput(c *renderer.Canvas, r renderer.Rect, m *model
 		style = v.Theme.Style(v.Theme.Error)
 		content = &TextLines{Theme: v.Theme, Lines: []string{i18n.T("确定退出 alcoh 吗？"), "", i18n.T("  y 退出    n / Esc 取消")}}
 	case model.ModalSettings:
-		h = 10
+		h = 15
 		title = i18n.T("设置（本地）")
-		content = &SettingsContent{Theme: v.Theme, Values: m.Settings, Selected: m.SettingsSelected, ACPCount: protocolUpdateCount(m)}
+		content = settingsContent(v.Theme, m)
 	case model.ModalEffort:
 		h = 8
 		title = i18n.T("推理强度 (thought_level)")
@@ -346,7 +349,7 @@ func (v *AppView) drawModalAtInputLegacy(c *renderer.Canvas, r renderer.Rect, m 
 	case model.ModalExitConfirm:
 		(&widget.Modal{Width: minModalWidth(r.W, 40), Height: minValue(availableH, 5), Title: i18n.T("退出"), Style: v.Theme.Style(v.Theme.Error), Content: &TextLines{Theme: v.Theme, Lines: []string{i18n.T("确定退出 alcoh 吗？"), "", i18n.T("  y 退出    n / Esc 取消")}}}).DrawBottom(c, r, bottomMargin)
 	case model.ModalSettings:
-		(&widget.Modal{Width: minModalWidth(r.W, 68), Height: minValue(availableH, 10), Title: i18n.T("设置（本地）"), Style: v.Theme.Style(v.Theme.BorderActive), Content: &SettingsContent{Theme: v.Theme, Values: m.Settings, Selected: m.SettingsSelected, ACPCount: protocolUpdateCount(m)}}).DrawBottom(c, r, bottomMargin)
+		(&widget.Modal{Width: minModalWidth(r.W, 68), Height: minValue(availableH, 15), Title: i18n.T("设置（本地）"), Style: v.Theme.Style(v.Theme.BorderActive), Content: settingsContent(v.Theme, m)}).DrawBottom(c, r, bottomMargin)
 	case model.ModalEffort:
 		(&widget.Modal{Width: minModalWidth(r.W, 68), Height: minValue(availableH, 8), Title: i18n.T("推理强度 (thought_level)"), Style: v.Theme.Style(v.Theme.BorderActive), Content: effortContent(v.Theme, m)}).DrawBottom(c, r, bottomMargin)
 	case model.ModalServer:

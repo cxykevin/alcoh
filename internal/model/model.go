@@ -5,8 +5,10 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cxykevin/alcoh/internal/acp"
 	"github.com/cxykevin/alcoh/internal/config"
@@ -166,6 +168,10 @@ type AppModel struct {
 
 	Settings         config.Values
 	SettingsSelected int
+	// SettingsEditing 表示设置页的随行服务器参数行处于文本编辑状态；
+	// SettingsEditBuf 是正在编辑的文本，提交后写回 Settings.Remote。
+	SettingsEditing bool
+	SettingsEditBuf string
 
 	// AgentInfo / AgentCaps 记录 initialize 握手得到的服务端标识与能力声明，
 	// 由 app 在 Initialize 成功后写入。用于按能力门控 /server 等命令。
@@ -614,6 +620,8 @@ func (m *AppModel) CloseSlash() { m.SlashOpen = false }
 func (m *AppModel) OpenSettings() {
 	m.CloseSlash()
 	m.SettingsSelected = 0
+	m.SettingsEditing = false
+	m.SettingsEditBuf = ""
 	m.SetModal(ModalSettings)
 }
 
@@ -719,6 +727,154 @@ func (m *AppModel) SupportsGoal() bool {
 // 时首页按 d 删除会话可用。
 func (m *AppModel) SupportsSessionDelete() bool {
 	return m.AgentCaps.SupportsSessionDelete()
+}
+
+// SettingsRowCount 是本地设置页的总行数：前 5 行是客户端开关/选项，后 5 行
+// 是 tailnet 直连（随行服务器）参数。
+const SettingsRowCount = 10
+
+// settingsRemoteFirstRow 是第一个随行服务器参数行的下标。
+const settingsRemoteFirstRow = 5
+
+// SettingsRow 是设置页的一行：Label 为展示名，Value 为当前值。
+type SettingsRow struct {
+	Label string
+	Value string
+}
+
+// SettingsRows 返回设置页的展示行，下标与 SettingsSelected 一致。
+func (m *AppModel) SettingsRows() []SettingsRow {
+	remote := config.RemoteConfig{Port: 7433}
+	if m.Settings.Remote != nil {
+		remote = *m.Settings.Remote
+		if remote.Port <= 0 {
+			remote.Port = 7433
+		}
+	}
+	return []SettingsRow{
+		{i18n.T("色彩模式"), m.Settings.ColorMode},
+		{i18n.T("展开思考内容"), settingsBoolLabel(m.Settings.ThinkingExpanded)},
+		{i18n.T("默认展开工具"), settingsBoolLabel(m.Settings.ToolsExpanded)},
+		{i18n.T("语言"), m.Settings.Language},
+		{i18n.T("显示协议细节"), settingsBoolLabel(m.Settings.ShowProtocolDetails)},
+		{i18n.T("随行控制平面"), remote.ControlURL},
+		{i18n.T("默认随行主机"), remote.Hostname},
+		{i18n.T("随行端口"), strconv.Itoa(remote.Port)},
+		{i18n.T("附加信任域"), strings.Join(remote.TrustedDomains, ",")},
+		{i18n.T("登录主机"), remote.LoginURL},
+	}
+}
+
+func settingsBoolLabel(enabled bool) string {
+	if enabled {
+		return i18n.T("开启")
+	}
+	return i18n.T("关闭")
+}
+
+// BeginSettingsEdit 在选中的随行服务器参数行上开始文本编辑。
+func (m *AppModel) BeginSettingsEdit() bool {
+	if !m.settingsRowEditable(m.SettingsSelected) {
+		return false
+	}
+	m.SettingsEditBuf = m.SettingsRows()[m.SettingsSelected].Value
+	m.SettingsEditing = true
+	return true
+}
+
+func (m *AppModel) settingsRowEditable(row int) bool {
+	return row >= settingsRemoteFirstRow && row < SettingsRowCount
+}
+
+// CancelSettingsEdit 放弃当前编辑，保留原值。
+func (m *AppModel) CancelSettingsEdit() {
+	m.SettingsEditing = false
+	m.SettingsEditBuf = ""
+}
+
+// AppendSettingsRune 把可打印字符追加到编辑缓冲。
+func (m *AppModel) AppendSettingsRune(r rune) {
+	if !m.SettingsEditing || r < ' ' {
+		return
+	}
+	m.SettingsEditBuf += string(r)
+}
+
+// BackspaceSettingsEdit 删除编辑缓冲的最后一个字符。
+func (m *AppModel) BackspaceSettingsEdit() {
+	if !m.SettingsEditing || m.SettingsEditBuf == "" {
+		return
+	}
+	_, size := utf8.DecodeLastRuneInString(m.SettingsEditBuf)
+	m.SettingsEditBuf = m.SettingsEditBuf[:len(m.SettingsEditBuf)-size]
+}
+
+// CommitSettingsEdit 把编辑缓冲写回 Settings.Remote。端口非法时提示并保持
+// 编辑状态（返回 false）。全部字段清空时删除 remote 段，避免写空对象。
+func (m *AppModel) CommitSettingsEdit() bool {
+	if !m.SettingsEditing {
+		return false
+	}
+	row := m.SettingsSelected
+	if !m.settingsRowEditable(row) {
+		m.SettingsEditing = false
+		return false
+	}
+	value := strings.TrimSpace(m.SettingsEditBuf)
+	r := config.RemoteConfig{Port: 7433}
+	if m.Settings.Remote != nil {
+		r = *m.Settings.Remote
+		if r.Port <= 0 {
+			r.Port = 7433
+		}
+	}
+	switch row {
+	case settingsRemoteFirstRow:
+		r.ControlURL = value
+	case settingsRemoteFirstRow + 1:
+		r.Hostname = value
+	case settingsRemoteFirstRow + 2:
+		if value == "" {
+			r.Port = 7433
+		} else {
+			port, err := strconv.Atoi(value)
+			if err != nil || port <= 0 || port > 65535 {
+				m.ShowError(i18n.T("随行端口必须是 1-65535 的整数"))
+				return false
+			}
+			r.Port = port
+		}
+	case settingsRemoteFirstRow + 3:
+		r.TrustedDomains = splitSettingsList(value)
+	case settingsRemoteFirstRow + 4:
+		r.LoginURL = value
+	}
+	if r.ControlURL == "" && r.Hostname == "" && r.LoginURL == "" && len(r.TrustedDomains) == 0 {
+		m.Settings.Remote = nil
+	} else {
+		m.Settings.Remote = &r
+	}
+	m.SettingsEditing = false
+	m.SettingsEditBuf = ""
+	return true
+}
+
+// splitSettingsList 把逗号（中英文）/分号/空白分隔的列表拆成去空项。
+func splitSettingsList(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		switch r {
+		case ',', '，', ';', '；', ' ', '\t':
+			return true
+		}
+		return false
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // MoveSettings 移动设置项选择。
