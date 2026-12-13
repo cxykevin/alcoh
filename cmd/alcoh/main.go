@@ -230,8 +230,41 @@ func main() {
 	var env valuesFlag
 	flag.Var(&agentArgs, "agent-arg", i18n.T("传给 ACP agent 的单个 argv；可重复"))
 	flag.Var(&env, "env", i18n.T("追加给 ACP agent 的 KEY=VALUE 环境变量；可重复"))
+
+	// ---- tailnet 直连（内嵌 tslite，用户态网络栈，不注册虚拟网卡）----
+	// 默认不连接任何 tailnet：只有显式给出下列开关时才建节点。
+	remoteInstant := flag.String("remote-instant", "", i18n.T("直接通过 tailnet 连接指定的 alkaid0 主机名（如 alk-myhost）"))
+	remoteControl := flag.String("remote-server", "", i18n.T("tailnet 控制平面地址（自建 Headscale 等）；默认官方 Tailscale"))
+	remoteAuth := flag.String("remote-auth", "", i18n.T("tailnet 认证：预认证密钥（tskey-auth-…），留空则交互登录"))
+	remotePort := flag.Int("remote-port", 7433, i18n.T("tailnet 直连时对方的 ACP 端口（默认 7433）"))
+	remoteKey := flag.String("remote-key", "", i18n.T("tailnet 直连时对方的访问密钥（alkaid0 Server.Key）"))
+	remoteTimeout := flag.Duration("remote-timeout", 90*time.Second, i18n.T("等待 tailnet 节点上线的上限（含交互登录）"))
+	var remoteList bool
+	flag.BoolVar(&remoteList, "c", false, i18n.T("启动时检索 tailnet 上所有 alk- 前缀的 alkaid0 实例并选择"))
+
 	flag.Parse()
 	ws.ApplyExplicit(flag.CommandLine)
+
+	// ---- --remote-* 互斥与组合校验 ----
+	remoteMode := *remoteInstant != "" || remoteList
+	if remoteMode {
+		if flag.NArg() > 0 {
+			fmt.Fprintln(os.Stderr, i18n.T("--remote-instant / -c 不需要位置参数"))
+			os.Exit(2)
+		}
+		if *demoFlag || *wsURL != "" || *agent != "" || flagExplicit("url") {
+			fmt.Fprintln(os.Stderr, i18n.T("--remote-* 不能与 --demo / --ws-url / --agent / --url 同时使用"))
+			os.Exit(2)
+		}
+		if *remoteInstant != "" && remoteList {
+			fmt.Fprintln(os.Stderr, i18n.T("--remote-instant 与 -c 互斥，请只选其一"))
+			os.Exit(2)
+		}
+		if *remotePort <= 0 || *remotePort > 65535 {
+			fmt.Fprintln(os.Stderr, i18n.T("--remote-port 必须在 1-65535 之间"))
+			os.Exit(2)
+		}
+	}
 
 	// ---- 位置参数：连接目标 ----
 	// 支持本地目录（"/home/a"、"./a"、"~/a"）与远端服务
@@ -343,7 +376,44 @@ func main() {
 	// localHome 是 /cd 逻辑根固定第一项的本机主目录：只在服务端与本机同机
 	// （stdio agent / 环回 WebSocket）时传入，远程连接保持为空。
 	localHome := ""
+	// remoteSetup 是 tailnet 直连模式的资源句柄（转发 + 节点），退出时关闭。
+	var remoteHandle *remoteSetup
 	switch {
+	case remoteMode:
+		// 内嵌 tslite 节点 + 本地 7 层转发；目标主机名由 --remote-instant
+		// 指定，或（-c）从 tailnet 上 alk- 实例的 TUI 选择器里挑。
+		cfgPath, cfgErr := config.Path()
+		if cfgErr != nil {
+			cfgPath = ""
+		}
+		handle, err := setupRemote(remoteSetupConfig{
+			Instant:    *remoteInstant,
+			List:       remoteList,
+			ControlURL: *remoteControl,
+			AuthKey:    *remoteAuth,
+			Timeout:    *remoteTimeout,
+			Port:       uint16(*remotePort),
+			Key:        *remoteKey,
+			Endpoint:   endpoint,
+			CWD: func() string {
+				c := *cwd
+				if c == "" {
+					return ""
+				}
+				return filepath.ToSlash(c)
+			}(),
+			ConfigPath: cfgPath,
+			OpenTerminal: func() (term.Terminal, error) {
+				return term.Open()
+			},
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, i18n.T("tailnet 直连失败: %s", err))
+			os.Exit(2)
+		}
+		remoteHandle = &handle
+		backend = handle.Backend
+		dirHistoryKey = handle.DirHistoryKey
 	case *demoFlag:
 		backend = demo.New(*fast)
 		dirHistoryKey = "demo"
@@ -436,10 +506,24 @@ func main() {
 		}
 	}
 
-	t, err := term.Open()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, i18n.T("无法打开终端: %s", err))
-		os.Exit(1)
+	// 选择器用过的终端可以直接交给主界面复用（避免重复打开两次）。
+	var t term.Terminal
+	if remoteHandle != nil && remoteHandle.Terminal != nil {
+		t = remoteHandle.Terminal
+	} else {
+		var err error
+		t, err = term.Open()
+		if err != nil {
+			if remoteHandle != nil && remoteHandle.Cleanup != nil {
+				remoteHandle.Cleanup()
+			}
+			fmt.Fprintln(os.Stderr, i18n.T("无法打开终端: %s", err))
+			os.Exit(1)
+		}
+	}
+	if remoteHandle != nil && remoteHandle.Cleanup != nil {
+		cleanup := remoteHandle.Cleanup
+		defer cleanup()
 	}
 	a := app.NewWithConfig(t, backend, settings)
 	a.SetWorkdir(sessionCwd)

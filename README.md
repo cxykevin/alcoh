@@ -113,6 +113,38 @@ alcoh -m '你好'
 - `--message <text>` / `-m <text>`：**One Shot 模式**——启动后自动进入会话视图并发送该消息，无需手动输入；复用主页预创建会话（无预创建会话时新建）；
 - `--shutdown-timeout <duration>`：退出时等待 agent 的时长，默认 `2s`；
 
+### 通过 tailnet 直连（内嵌 tslite，不需要虚拟网卡）
+
+alcoh 内嵌与服务端随行（companion）相同的 `github.com/cxykevin/tslite` 节点：完全跑在用户态
+网络栈里，**不创建 tun 设备、不改系统路由、不注册虚拟网卡**。连上 tailnet 后在本地起一个
+HTTP 反向代理（含 WebSocket Upgrade，即 7 层转发），把 alcoh 的 WebSocket 流量转发到目标
+`alk-*` 实例。默认不连任何 tailnet，只有显式给出下列开关时才启动节点。
+
+```bash
+# 启动时检索 tailnet 上所有 alk- 前缀的 alkaid0 实例，TUI 选择器挑一台
+alcoh -c
+
+# 直接连指定实例（跳过选择器）
+alcoh --remote-instant alk-myhost --remote-key <alkaid0 Server.Key>
+
+# 自建 Headscale + 预认证密钥（不交互登录）
+alcoh -c --remote-server https://headscale.example.com --remote-auth tskey-auth-xxxx
+
+# 交互登录：控制台打印登录链接，同时写入配置目录同级的 ts_url.txt
+alcoh -c --remote-auth ''
+```
+
+- `--remote-instant <host>`：直接连接的 tailnet 主机名（`alk-*`）；与 `-c` 互斥；
+- `-c`：启动时通过 tslite 的 local API 列出在线、主机名以 `alk-` 开头的设备，用 TUI 选择器（`↑↓` 选、`Enter` 连、`Esc` 取消）选择；
+- `--remote-server <url>`：控制平面地址（自建 Headscale 等），默认官方 Tailscale；
+- `--remote-auth <key>`：预认证密钥（`tskey-auth-…`）或登录地址；留空则交互登录；
+- `--remote-port <port>`：对方 ACP 端口，默认 `7433`；
+- `--remote-key <key>`：对方访问密钥（alkaid0 `Server.Key`），作为 `?key=` 附加到 WebSocket 地址；
+- `--remote-timeout <duration>`：等待节点上线的上限（含交互登录），默认 `90s`；
+- 登录状态保存在 alcoh 配置文件同目录的 `remote/`，交互登录链接写入同目录的 `ts_url.txt`；
+- `--remote-*` 不能与 `--demo` / `--ws-url` / `--agent` / `--url` 同时使用，也不接受位置参数；
+- WASM/WASI 目标不支持直连 tailnet（没有系统网络栈）。
+
 ---
 
 ## 国际化（i18n）
