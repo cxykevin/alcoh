@@ -225,7 +225,7 @@ func TestDecodeWorkflowPayload(t *testing.T) {
 func TestWorkflowStatusRequiresV05(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.WorkflowStatus(context.Background(), "@temp/run/5"); err == nil {
 		t.Fatal("expected error without v0.5 capability")
 	}
@@ -242,7 +242,7 @@ func TestWorkflowStatusRejectsEmptyRunID(t *testing.T) {
 	b.agentCaps = AgentCapabilities{Raw: json.RawMessage("{\"alk.cxykevin.top/alkaid0/v0.5\":{}}")}
 	b.state = backendReady
 	b.mu.Unlock()
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.WorkflowStatus(context.Background(), ""); err == nil {
 		t.Fatal("expected error for empty run id")
 	}
@@ -277,7 +277,7 @@ func TestWorkflowStatusSendsSessionAndBroadcasts(t *testing.T) {
 	b.state = backendReady
 	b.mu.Unlock()
 
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	got, err := sess.WorkflowStatus(context.Background(), "@temp/run/5")
 	if err != nil {
 		t.Fatalf("WorkflowStatus: %v", err)

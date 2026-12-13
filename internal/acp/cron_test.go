@@ -27,7 +27,7 @@ func cronTestCaps(t *testing.T, b *ClientBackend, cron bool) {
 func TestCronRequiresCapability(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.ListCrons(context.Background()); err == nil {
 		t.Fatal("expected error without cron capability")
 	}
@@ -61,7 +61,7 @@ func TestCronListDecodesJobs(t *testing.T) {
 	})
 	b := probeClient(t, ft)
 	cronTestCaps(t, b, true)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	jobs, err := sess.ListCrons(context.Background())
 	if err != nil {
@@ -101,7 +101,7 @@ func TestCronDeleteParams(t *testing.T) {
 	})
 	b := probeClient(t, ft)
 	cronTestCaps(t, b, true)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	if err := sess.DeleteCron(context.Background(), 7); err != nil {
 		t.Fatalf("DeleteCron: %v", err)

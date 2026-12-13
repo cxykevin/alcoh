@@ -297,7 +297,7 @@ func (b *ClientBackend) NewSession(ctx context.Context, cwd string) (Session, er
 	if len(result.ConfigOptions) > 0 {
 		b.emit(&ConfigOptionUpdateEvent{SessionID: result.SessionID, Options: result.ConfigOptions})
 	}
-	return &clientSession{baseSession: baseSession{id: result.SessionID}, backend: b}, nil
+	return &clientSession{id: result.SessionID, backend: b}, nil
 }
 
 // ResumeSession 调用 session/resume。
@@ -325,7 +325,7 @@ func (b *ClientBackend) ResumeSession(ctx context.Context, id string) (Session, 
 	}
 	// alkaid0 v0.6：响应携带游标表示还有更早的消息未回放，记在会话句柄上，
 	// UI 滚到正文顶部时据此继续翻页（见 extension.md §3.3）。
-	return &clientSession{baseSession: baseSession{id: result.SessionID}, backend: b, historyCursor: result.Cursor}, nil
+	return &clientSession{id: result.SessionID, backend: b, historyCursor: result.Cursor}, nil
 }
 
 // Reattach 在自动重连后重新加载会话历史（见 SessionReattacher）。

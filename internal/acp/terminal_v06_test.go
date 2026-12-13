@@ -11,7 +11,7 @@ import (
 func TestTerminalHistoryRequiresV06(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.TerminalHistory(context.Background(), ""); err == nil {
 		t.Fatal("expected error without v0.6 capability")
 	}
@@ -41,7 +41,7 @@ func TestTerminalHistorySendsSessionAndBroadcasts(t *testing.T) {
 	b.state = backendReady
 	b.mu.Unlock()
 
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	got, err := sess.TerminalHistory(context.Background(), "")
 	if err != nil {
 		t.Fatalf("TerminalHistory: %v", err)

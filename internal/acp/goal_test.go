@@ -26,7 +26,7 @@ func goalTestCaps(t *testing.T, b *ClientBackend, supported bool) {
 func TestGoalRequiresCapability(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.GetGoal(context.Background()); err == nil {
 		t.Fatal("expected error without goal capability")
 	}
@@ -57,7 +57,7 @@ func TestGoalGetSetParams(t *testing.T) {
 	})
 	b := probeClient(t, ft)
 	goalTestCaps(t, b, true)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	goal, err := sess.GetGoal(context.Background())
 	if err != nil || goal != "现有目标" {

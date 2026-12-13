@@ -30,7 +30,7 @@ func msgQueueTestCaps(t *testing.T, b *ClientBackend, v06, queue bool) {
 func TestMsgQueueRequiresBothCapabilities(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.ListMsgQueue(context.Background()); err == nil {
 		t.Fatal("expected error without msgqueue capabilities")
 	}
@@ -63,7 +63,7 @@ func TestMsgQueueListDecodesSnapshot(t *testing.T) {
 	})
 	b := probeClient(t, ft)
 	msgQueueTestCaps(t, b, true, true)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	snap, err := sess.ListMsgQueue(context.Background())
 	if err != nil {
@@ -98,7 +98,7 @@ func TestMsgQueueUpdateParams(t *testing.T) {
 	})
 	b := probeClient(t, ft)
 	msgQueueTestCaps(t, b, true, true)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	text := "新内容"
 	if err := sess.UpdateMsgQueueItem(context.Background(), "q1", &text, nil); err != nil {

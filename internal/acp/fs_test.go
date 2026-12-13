@@ -14,7 +14,7 @@ import (
 func TestFSListDirRequiresCapability(t *testing.T) {
 	ft := &fakeTransport{}
 	b := probeClient(t, ft)
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.ListDir(context.Background(), "src"); err == nil {
 		t.Fatal("expected error without the alkaid0 capability")
 	}
@@ -46,7 +46,7 @@ func TestFSListDirDecodesAndSorts(t *testing.T) {
 	b.agentCaps = AgentCapabilities{Raw: json.RawMessage(`{"alk.cxykevin.top/alkaid0/v0.4":{}}`)}
 	b.state = backendReady
 	b.mu.Unlock()
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 
 	entries, err := sess.ListDir(context.Background(), "src")
 	if err != nil {
@@ -80,7 +80,7 @@ func TestFSListDirRejectsFileContent(t *testing.T) {
 	b.agentCaps = AgentCapabilities{Raw: json.RawMessage(`{"alk.cxykevin.top/alkaid0/v0.4":{}}`)}
 	b.state = backendReady
 	b.mu.Unlock()
-	sess := &clientSession{baseSession: baseSession{id: "s1"}, backend: b}
+	sess := &clientSession{id: "s1", backend: b}
 	if _, err := sess.ListDir(context.Background(), "main.go"); err == nil {
 		t.Fatal("expected an error when the path is a file")
 	}

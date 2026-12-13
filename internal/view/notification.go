@@ -75,19 +75,10 @@ func (v *AppView) drawHomeNotifications(c *renderer.Canvas, r renderer.Rect, m *
 		return 0
 	}
 	bw := notificationBannerWidth(r.W)
-	innerW := bw - notificationPadX*2
-	if innerW < 1 {
-		innerW = 1
-	}
-	maxRows := r.H / 2
-	if maxRows < 1 {
-		maxRows = 1
-	}
+	innerW := max(bw-notificationPadX*2, 1)
+	maxRows := max(r.H/2, 1)
 	// 卡片宽度只有一半，靠右对齐（贴右边缘）。
-	x0 := r.X + r.W - bw
-	if x0 < r.X {
-		x0 = r.X
-	}
+	x0 := max(r.X+r.W-bw, r.X)
 	used := 0
 	for _, n := range m.Notifications {
 		lines := wrapDisplay(notificationIcon(n.Status)+notificationText(n), innerW)
@@ -146,7 +137,7 @@ func wrapDisplay(text string, width int) []string {
 		return []string{text}
 	}
 	var out []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		var cur strings.Builder
 		curW := 0
 		for _, r := range para {
