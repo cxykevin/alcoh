@@ -68,8 +68,8 @@ func notificationText(n acp.Notification) string {
 
 // drawHomeNotifications 在主页右侧面板顶部绘制通知卡片，返回占用的行数。
 // 每条通知是一张浅色卡片：上下各 1 行空白、左右各 2 字符内边距（都计入背景），
-// 正文按卡片宽度自动换行。卡片宽度最多占可用宽度的一半；高度最多占可用高度的
-// 一半，避免矮终端下把 logo 与输入框挤掉。通知只在主页调用。
+// 正文按卡片宽度自动换行。卡片宽度最多占可用宽度的一半并靠右对齐；高度最多占
+// 可用高度的一半，避免矮终端下把 logo 与输入框挤掉。通知只在主页调用。
 func (v *AppView) drawHomeNotifications(c *renderer.Canvas, r renderer.Rect, m *model.AppModel) int {
 	if r.W < 8 || r.H < 3 || len(m.Notifications) == 0 {
 		return 0
@@ -83,6 +83,11 @@ func (v *AppView) drawHomeNotifications(c *renderer.Canvas, r renderer.Rect, m *
 	if maxRows < 1 {
 		maxRows = 1
 	}
+	// 卡片宽度只有一半，靠右对齐（贴右边缘）。
+	x0 := r.X + r.W - bw
+	if x0 < r.X {
+		x0 = r.X
+	}
 	used := 0
 	for _, n := range m.Notifications {
 		lines := wrapDisplay(notificationIcon(n.Status)+notificationText(n), innerW)
@@ -93,20 +98,20 @@ func (v *AppView) drawHomeNotifications(c *renderer.Canvas, r renderer.Rect, m *
 		fg, bg := notificationPalette(n.Status)
 		style := renderer.Style{Fg: fg, Bg: bg}
 		// 顶部内边距（整宽铺底）。
-		fillRect(c, renderer.NewRect(r.X, r.Y+used, bw, notificationPadY), style)
+		fillRect(c, renderer.NewRect(x0, r.Y+used, bw, notificationPadY), style)
 		used += notificationPadY
 		// 正文行：左右内边距也铺底，右侧补到整宽，保证整张卡片是完整浅色块。
 		for _, ln := range lines {
-			fillRect(c, renderer.NewRect(r.X, r.Y+used, notificationPadX, 1), style)
-			c.PutText(r.X+notificationPadX, r.Y+used, renderer.Truncate(ln, innerW), style)
+			fillRect(c, renderer.NewRect(x0, r.Y+used, notificationPadX, 1), style)
+			c.PutText(x0+notificationPadX, r.Y+used, renderer.Truncate(ln, innerW), style)
 			textW := notificationPadX + renderer.StringWidth(ln)
 			if textW < bw {
-				fillRect(c, renderer.NewRect(r.X+textW, r.Y+used, bw-textW, 1), style)
+				fillRect(c, renderer.NewRect(x0+textW, r.Y+used, bw-textW, 1), style)
 			}
 			used++
 		}
 		// 底部内边距（整宽铺底）。
-		fillRect(c, renderer.NewRect(r.X, r.Y+used, bw, notificationPadY), style)
+		fillRect(c, renderer.NewRect(x0, r.Y+used, bw, notificationPadY), style)
 		used += notificationPadY
 	}
 	return used

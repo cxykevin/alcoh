@@ -54,8 +54,8 @@ func TestWrapDisplay(t *testing.T) {
 	}
 }
 
-// TestHomeNotificationsBanners 验证主页通知卡片：宽度一半、上下各 1 行与左右
-// 各 2 字符的内边距都铺背景色、文案按状态着色；会话视图不绘制。
+// TestHomeNotificationsBanners 验证主页通知卡片：宽度一半且右对齐、上下各 1 行
+// 与左右各 2 字符的内边距都铺背景色、文案按状态着色；会话视图不绘制。
 func TestHomeNotificationsBanners(t *testing.T) {
 	prev := i18n.Current()
 	i18n.SetLang(i18n.Zh)
@@ -65,6 +65,7 @@ func TestHomeNotificationsBanners(t *testing.T) {
 	const listW = 32
 	bw := notificationBannerWidth(w - listW) // 88/2 = 44
 	innerW := bw - 4                         // 40
+	x0 := w - bw                             // 右对齐：贴右边缘
 
 	m := model.New()
 	notes := []acp.Notification{
@@ -77,36 +78,37 @@ func TestHomeNotificationsBanners(t *testing.T) {
 	v := NewAppView(renderer.DefaultTheme())
 	v.Draw(renderer.NewCanvas(b), renderer.NewRect(0, 0, w, h), m)
 
-	// 第一条（pending）：row0 顶部 padding，整张卡片铺 pending 底色，右边界外不是。
-	if c := b.Get(listW, 0); c.Style.Bg != notificationPendingBg {
+	// 第一条（pending）：row0 顶部 padding，整张卡片铺 pending 底色；右对齐到右边缘，
+	// 其左侧半宽的空白区不是通知色。
+	if c := b.Get(x0, 0); c.Style.Bg != notificationPendingBg {
 		t.Fatalf("top padding Bg = %v, want pending", c.Style.Bg)
 	}
-	if c := b.Get(listW+bw-1, 0); c.Style.Bg != notificationPendingBg {
+	if c := b.Get(x0+bw-1, 0); c.Style.Bg != notificationPendingBg {
 		t.Errorf("banner right edge Bg = %v, want pending", c.Style.Bg)
 	}
-	if listW+bw < w {
-		if c := b.Get(listW+bw, 0); c.Style.Bg == notificationPendingBg {
-			t.Errorf("banner should not extend past half width (x=%d)", listW+bw)
+	if x0 > listW {
+		if c := b.Get(x0-1, 0); c.Style.Bg == notificationPendingBg {
+			t.Errorf("banner should be right-aligned within the half-width area (x=%d)", x0-1)
 		}
 	}
-	// 顶部 padding 行没有文字；正文行左右各 2 字符留白，文字从第 3 列开始。
-	if got := lineText(b, listW, 0, bw); strings.TrimSpace(got) != "" {
+	// 顶部 padding 行没有文字；正文行左右各 2 字符留白，文字从 x0+2 开始。
+	if got := lineText(b, x0, 0, bw); strings.TrimSpace(got) != "" {
 		t.Errorf("top padding row has text: %q", got)
 	}
-	if got := lineText(b, listW, 1, 2); strings.TrimSpace(got) != "" {
+	if got := lineText(b, x0, 1, 2); strings.TrimSpace(got) != "" {
 		t.Errorf("left padding has text: %q", got)
 	}
-	if got := lineText(b, listW+2, 1, innerW); !strings.Contains(got, "正在初始化") {
+	if got := lineText(b, x0+2, 1, innerW); !strings.Contains(got, "正在初始化") {
 		t.Errorf("body row = %q", got)
 	}
 
 	// 第一条结束行（含底部 padding）后是第二条的顶部 padding，颜色切换为 warning。
 	lines0 := len(wrapDisplay(notificationIcon(notes[0].Status)+notificationText(notes[0]), innerW))
 	firstEnd := lines0 + 2
-	if c := b.Get(listW, firstEnd-1); c.Style.Bg != notificationPendingBg {
+	if c := b.Get(x0, firstEnd-1); c.Style.Bg != notificationPendingBg {
 		t.Errorf("bottom padding Bg = %v, want pending", c.Style.Bg)
 	}
-	if c := b.Get(listW, firstEnd); c.Style.Bg != notificationWarningBg {
+	if c := b.Get(x0, firstEnd); c.Style.Bg != notificationWarningBg {
 		t.Errorf("second card top Bg = %v, want warning", c.Style.Bg)
 	}
 
@@ -116,7 +118,7 @@ func TestHomeNotificationsBanners(t *testing.T) {
 		total += len(wrapDisplay(notificationIcon(n.Status)+notificationText(n), innerW)) + 2
 	}
 	if total < h/2 {
-		if c := b.Get(listW, total); c.Style.Bg == notificationPendingBg ||
+		if c := b.Get(x0, total); c.Style.Bg == notificationPendingBg ||
 			c.Style.Bg == notificationWarningBg || c.Style.Bg == notificationErrorBg {
 			t.Errorf("row %d unexpectedly painted as a banner: %v", total, c.Style.Bg)
 		}
@@ -127,7 +129,7 @@ func TestHomeNotificationsBanners(t *testing.T) {
 	m.Active = &model.SessionState{ID: "s1"}
 	b2 := renderer.NewBuffer(w, h)
 	v.Draw(renderer.NewCanvas(b2), renderer.NewRect(0, 0, w, h), m)
-	if c := b2.Get(listW, 0); c.Style.Bg == notificationPendingBg {
+	if c := b2.Get(x0, 0); c.Style.Bg == notificationPendingBg {
 		t.Error("session view must not draw the home notification card")
 	}
 }
@@ -138,6 +140,7 @@ func TestHomeNotificationWraps(t *testing.T) {
 	const listW = 32
 	bw := notificationBannerWidth(w - listW)
 	innerW := bw - 4
+	x0 := w - bw
 
 	m := model.New()
 	m.Notifications = []acp.Notification{{
@@ -149,10 +152,10 @@ func TestHomeNotificationWraps(t *testing.T) {
 	v.Draw(renderer.NewCanvas(b), renderer.NewRect(0, 0, w, h), m)
 
 	// 正文第一行与第二行都应有文字（说明发生了折行）。
-	if got := lineText(b, listW+2, 1, innerW); strings.TrimSpace(got) == "" {
+	if got := lineText(b, x0+2, 1, innerW); strings.TrimSpace(got) == "" {
 		t.Fatalf("first body row empty")
 	}
-	if got := lineText(b, listW+2, 2, innerW); strings.TrimSpace(got) == "" {
+	if got := lineText(b, x0+2, 2, innerW); strings.TrimSpace(got) == "" {
 		t.Fatalf("second body row empty; text was not wrapped")
 	}
 }
