@@ -58,6 +58,20 @@ func workdirExplicit() bool {
 	return flagExplicit("cwd") || flagExplicit("workdir")
 }
 
+// tailnetSessionCWD 计算 tailnet 直连（-c / --remote-instant / 配置里的默认随行
+// 服务器）的会话工作目录。它把对方当作远程主机：
+//   - 显式给了 --cwd/--workdir 时原样作为对方文件系统路径使用（不做本机
+//     filepath.Abs），返回 wantDirPicker=false；
+//   - 否则用对方根目录，并置 wantDirPicker=true，让启动后的目录选择器来挑。
+func tailnetSessionCWD(cwd string, explicit bool) (sessionCwd string, wantDirPicker bool) {
+	if explicit {
+		if c := filepath.ToSlash(strings.TrimSpace(cwd)); c != "" {
+			return c, false
+		}
+	}
+	return "/", true
+}
+
 // newWSBackend 创建通过 WebSocket 连接远程 ACP agent 的 backend。
 func newWSBackend(urlStr, cwd string) acp.Backend {
 	return acp.NewWSClientBackend(acp.WSClientConfig{
@@ -379,7 +393,12 @@ func main() {
 		}
 		sessionCwd = remotePath
 	}
-	if spec.Kind != connspec.KindRemote {
+	if remoteMode {
+		// tailnet 直连同样是远程主机：会话 cwd 是对方文件系统路径。显式给了
+		// --cwd/--workdir 就原样使用；否则先给对方根目录，启动后打开目录
+		// 选择器再挑（见 app.openStartupDirPicker）。
+		sessionCwd, wantDirPicker = tailnetSessionCWD(*cwd, workdirExplicit())
+	} else if spec.Kind != connspec.KindRemote {
 		// 本地语义：未显式指定时用进程当前目录，并取绝对路径。
 		if *cwd == "" {
 			wd, err := os.Getwd()
@@ -454,14 +473,8 @@ func main() {
 			Port:           uint16(*remotePort),
 			Key:            remoteKeyValue,
 			Endpoint:       endpoint,
-			CWD: func() string {
-				c := *cwd
-				if c == "" {
-					return ""
-				}
-				return filepath.ToSlash(c)
-			}(),
-			ConfigPath: cfgPath,
+			CWD:            sessionCwd,
+			ConfigPath:     cfgPath,
 			OpenTerminal: func() (term.Terminal, error) {
 				return term.Open()
 			},

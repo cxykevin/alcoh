@@ -66,6 +66,8 @@ var en = map[string]string{
 	"记住访问密钥失败: %s":                                       "Failed to remember access key: %s",
 	"%s 的访问密钥认证失败（HTTP %d），请重新输入（输入不回显）: ":               "Access key for %s failed authentication (HTTP %d), try again (input is hidden): ",
 	"记住 %s 的访问密钥？下次启动自动使用 [y/N]: ":                       "Remember the access key for %s and use it automatically next time? [y/N]: ",
+	"记住 %s 的访问密钥？下次启动自动使用":                               "Remember the access key for %s and use it automatically next time?",
+	"已取消输入访问密钥":                                          "Cancelled entering the access key",
 	"当前未连接 ACP agent":                                    "Not connected to an ACP agent",
 	"正在连接 tailnet（节点 %s）…\n":                             "Connecting to the tailnet (node %s)…\n",
 	"请在浏览器打开以下链接完成 tailnet 登录：\n%s\n":                    "Open the following link in a browser to complete tailnet login:\n%s\n",

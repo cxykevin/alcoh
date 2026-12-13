@@ -84,8 +84,21 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 		return remoteSetup{}, err
 	}
 
-	host := strings.TrimSpace(cfg.Instant)
+	// reused 是选择器/密钥输入用过的终端；惰性打开一次，最终交给主界面复用。
 	var reused term.Terminal
+	openTerm := func() (term.Terminal, error) {
+		if reused != nil {
+			return reused, nil
+		}
+		t, err := cfg.OpenTerminal()
+		if err != nil {
+			return nil, err
+		}
+		reused = t
+		return t, nil
+	}
+
+	host := strings.TrimSpace(cfg.Instant)
 	if host == "" {
 		peers, err := node.Peers(context.Background())
 		if err != nil {
@@ -96,7 +109,7 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 			cleanupNode()
 			return remoteSetup{}, errors.New(i18n.T("tailnet 上没有在线的 alkaid0 实例（主机名以 alk- 开头）"))
 		}
-		t, err := cfg.OpenTerminal()
+		t, err := openTerm()
 		if err != nil {
 			cleanupNode()
 			return remoteSetup{}, err
@@ -107,7 +120,6 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 			return remoteSetup{}, err
 		}
 		host = picked.HostName
-		reused = t
 	} else if !remote.IsAlkaid0Hostname(host) {
 		// 允许 --remote-instant 指定任意 tailnet 主机名，但提示一下约定。
 		fmt.Fprintln(os.Stderr, i18n.T("注意：%s 不是 alk- 前缀，仍按指定名称连接", host))
@@ -121,7 +133,7 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 	fmt.Fprintf(os.Stderr, i18n.T("已通过 tailnet 连接 %s，本地转发 %s → %s\n"),
 		host, proxy.Addr(), proxy.Target())
 
-	urlStr, err := resolveRemoteAccessKey(proxy, host, cfg)
+	urlStr, err := resolveRemoteAccessKey(proxy, host, cfg, openTerm)
 	if err != nil {
 		_ = proxy.Close()
 		cleanupNode()
@@ -151,7 +163,7 @@ const maxRemoteKeyTries = 3
 //
 // 记忆里的密钥失效（401/403）时先清除，再走交互输入；非认证错误不据此
 // 索要密钥，交给主连接报错。
-func resolveRemoteAccessKey(proxy *remote.Proxy, host string, cfg remoteSetupConfig) (string, error) {
+func resolveRemoteAccessKey(proxy *remote.Proxy, host string, cfg remoteSetupConfig, openTerm func() (term.Terminal, error)) (string, error) {
 	keyID := remote.KeyID(cfg.ControlURL, host, cfg.Port)
 	urlFor := func(key string) string { return proxy.WSURL(cfg.Endpoint, key) }
 	key := strings.TrimSpace(cfg.Key)
@@ -165,9 +177,14 @@ func resolveRemoteAccessKey(proxy *remote.Proxy, host string, cfg remoteSetupCon
 	for {
 		status, perr := acp.ProbeWSAuth(context.Background(), urlFor(key), remoteKeyProbeTimeout)
 		if perr == nil {
-			if entered && key != "" && askRememberRemoteKey(host) {
-				if err := config.SaveConnKey(keyID, key); err != nil {
-					fmt.Fprintln(os.Stderr, i18n.T("记住访问密钥失败: %s", err))
+			// 认证通过：本次是用户手动输入的密钥时，在 TUI 里询问是否记入 conn.keys。
+			if entered && key != "" {
+				if t, err := openTerm(); err == nil {
+					if remote.PromptConfirmTUI(t, i18n.T("记住 %s 的访问密钥？下次启动自动使用", host), false) {
+						if err := config.SaveConnKey(keyID, key); err != nil {
+							fmt.Fprintln(os.Stderr, i18n.T("记住访问密钥失败: %s", err))
+						}
+					}
 				}
 			}
 			return urlFor(key), nil
@@ -190,29 +207,19 @@ func resolveRemoteAccessKey(proxy *remote.Proxy, host string, cfg remoteSetupCon
 		if tries > 1 || key != "" {
 			prompt = i18n.T("%s 的访问密钥认证失败（HTTP %d），请重新输入（输入不回显）: ", host, status)
 		}
-		line, err := term.PromptSecret(prompt)
+		t, err := openTerm()
+		if err != nil {
+			return "", err
+		}
+		line, err := remote.PromptSecretTUI(t, prompt)
 		if err != nil && strings.TrimSpace(line) == "" {
-			return "", errors.New(i18n.T("读取访问密钥失败: %s", err))
+			// Esc / Ctrl+C 取消或读取失败。
+			return "", errors.New(i18n.T("已取消输入访问密钥"))
 		}
 		key = strings.TrimSpace(line)
 		if key == "" {
 			return "", errors.New(i18n.T("访问密钥为空，已取消连接"))
 		}
 		entered = true
-	}
-}
-
-// askRememberRemoteKey 询问是否把刚输入并通过认证的访问密钥记入 conn.keys；
-// 非交互输入（读取失败）按"不记住"处理。
-func askRememberRemoteKey(host string) bool {
-	answer, err := term.PromptLine(i18n.T("记住 %s 的访问密钥？下次启动自动使用 [y/N]: ", host))
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes", "是":
-		return true
-	default:
-		return false
 	}
 }
