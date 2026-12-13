@@ -121,6 +121,16 @@ func setupRemote(cfg remoteSetupConfig) (remoteSetup, error) {
 		host, proxy.Addr(), proxy.Target())
 
 	urlStr := proxy.WSURL(cfg.Endpoint, cfg.Key)
+	// 本地转发就绪后先做一次 WS 握手预检：只有认证失败（401/403）才提前
+	// 报出可操作的提示，避免用户拿到裸的 "websocket: bad handshake"。
+	if status, perr := acp.ProbeWSAuth(context.Background(), urlStr, 5*time.Second); perr != nil && acp.IsWSAuthFailure(status) {
+		_ = proxy.Close()
+		cleanupNode()
+		if cfg.Key == "" {
+			return remoteSetup{}, errors.New(i18n.T("目标 %s 拒绝了未携带访问密钥的连接（HTTP %d）：请用 --remote-key 或 -key 指定 alkaid0 的 Server.Key", host, status))
+		}
+		return remoteSetup{}, errors.New(i18n.T("目标 %s 拒绝了访问密钥（HTTP %d）：--remote-key / -key 与 alkaid0 的 Server.Key 不一致", host, status))
+	}
 	return remoteSetup{
 		Backend:       newWSBackend(urlStr, cfg.CWD),
 		DirHistoryKey: "remote:" + strings.ToLower(host),

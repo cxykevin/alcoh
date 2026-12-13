@@ -237,7 +237,7 @@ func main() {
 	remoteControl := flag.String("remote-server", "", i18n.T("tailnet 控制平面地址（自建 Headscale 等）；默认官方 Tailscale"))
 	remoteAuth := flag.String("remote-auth", "", i18n.T("tailnet 认证：预认证密钥（tskey-auth-…），留空则交互登录"))
 	remotePort := flag.Int("remote-port", 7433, i18n.T("tailnet 直连时对方的 ACP 端口（默认 7433）"))
-	remoteKey := flag.String("remote-key", "", i18n.T("tailnet 直连时对方的访问密钥（alkaid0 Server.Key）"))
+	remoteKey := flag.String("remote-key", "", i18n.T("tailnet 直连时对方的访问密钥（alkaid0 Server.Key；默认复用 -key）"))
 	remoteTimeout := flag.Duration("remote-timeout", 90*time.Second, i18n.T("等待 tailnet 节点上线的上限（含交互登录）"))
 	var remoteList bool
 	flag.BoolVar(&remoteList, "c", false, i18n.T("启动时检索 tailnet 上所有 alk- 前缀的 alkaid0 实例并选择"))
@@ -389,6 +389,14 @@ func main() {
 		if cfgErr != nil {
 			cfgPath = ""
 		}
+		// 访问密钥：--remote-key 优先；未给出时复用显式的 -key（其语义
+		// 就是 WebSocket 认证 key，用户直觉上多半只传 -key）。
+		remoteKeyValue := strings.TrimSpace(*remoteKey)
+		if remoteKeyValue == "" && flagExplicit("key") {
+			if kf := flag.Lookup("key"); kf != nil {
+				remoteKeyValue = strings.TrimSpace(kf.Value.String())
+			}
+		}
 		handle, err := setupRemote(remoteSetupConfig{
 			Instant:        *remoteInstant,
 			List:           remoteList,
@@ -398,7 +406,7 @@ func main() {
 			LoginURL:       *remoteLoginURL,
 			Timeout:        *remoteTimeout,
 			Port:           uint16(*remotePort),
-			Key:            *remoteKey,
+			Key:            remoteKeyValue,
 			Endpoint:       endpoint,
 			CWD: func() string {
 				c := *cwd
