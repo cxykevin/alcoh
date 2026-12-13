@@ -96,6 +96,8 @@ var configKeyLabels = map[string]string{
 	"EnablePromptCacheKey":         "显式缓存路由键",
 	"EnablePromptCacheBreakpoints": "显式缓存断点",
 	"EnablePhase":                  "回放携带阶段",
+	"EnableOpencodeSession":        "OpenCode 会话标识",
+	"VisionMaxImageDimension":      "图片长边缩放上限",
 	"CachePriceMultiplier":         "缓存价格倍率",
 	"CacheRetentionMinutes":        "缓存保留时间",
 	"Fetch":                        "抓取配置",
@@ -108,6 +110,10 @@ var configKeyLabels = map[string]string{
 	"mask_session_cookie":          "脱敏会话 Cookie",
 	"mask_jwt":                     "脱敏 JWT",
 	"mask_client_messages":         "脱敏客户端消息",
+	"key_mapping_evict_enable":     "自动淘汰映射",
+	"key_mapping_idle_hours":       "映射空闲淘汰时间",
+	"key_mapping_max_rows":         "映射行数上限",
+	"key_mapping_evict_batch":      "淘汰批量行数",
 	// Agent 与子代理。
 	"Agents":                  "子代理",
 	"IgnoreBuiltinAgents":     "忽略内置代理",
@@ -206,6 +212,15 @@ var configKeyLabels = map[string]string{
 	// Feedback。
 	"DisableAutoTelemetry": "禁用自动遥测",
 	"URL":                  "URL",
+	// Cloud（随行 / 云配置）。
+	"Cloud":          "云与随行",
+	"Companion":      "随行",
+	"Hostname":       "主机名",
+	"AuthKey":        "认证密钥",
+	"ControlURL":     "控制平面地址",
+	"TrustedDomains": "信任域名",
+	"LoginURL":       "登录地址",
+	"StateDir":       "状态目录",
 	// Hooks（事件钩子：事件名 → 命令数组）。
 	"Hooks":           "事件钩子",
 	"OnCronjobWakeup": "定时任务唤醒时",
